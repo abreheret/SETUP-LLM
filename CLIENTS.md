@@ -139,6 +139,14 @@ Ouvrez **`http://192.168.1.92:8080`** dans un navigateur. C'est l'interface de c
   - **Dictée** : bouton **micro** à côté du bouton d'envoi. Cliquez, parlez, puis cliquez à nouveau : le texte transcrit s'ajoute au message, que vous pouvez corriger avant de l'envoyer. La transcription se fait sur le Mac, pas sur Internet.
   - **Le micro demande l'adresse en HTTPS : `https://192.168.1.92:8443`.** Au premier accès, le navigateur affiche une alerte de sécurité, car le certificat est celui du Mac et non d'une autorité reconnue : cliquez sur *Paramètres avancés*, puis *Continuer vers le site*. Saisissez ensuite le mot de passe une fois. Vos conversations de l'adresse `http://…:8080` n'y apparaissent pas : chaque adresse garde les siennes.
   - Le navigateur demande l'autorisation d'utiliser le micro la première fois : acceptez.
+- **Générer des images et des vidéos** : page **`http://192.168.1.92:7860`**, avec le même mot de passe (nom d'utilisateur au choix).
+  - Le Mac ne garde qu'un modèle en mémoire. Pour générer, il faut **passer en mode diffusion**, ce qui **coupe le chat et les clients de code pour tout le monde** jusqu'au retour en mode LLM.
+  - Pour basculer : entrée **Images et vidéo** du menu de l'interface web (cliquez deux fois pour confirmer), ou bouton de la page `:7860`. Comptez quelques secondes ; chaque modèle se charge ensuite à sa première génération.
+  - Écrivez le prompt, choisissez **Image** ou **Vidéo**, et glissez des images si besoin : modification d'une image, ou animation de la première image jointe. Une image prend environ 5 s ; une vidéo de 17 images (0,7 s) prend environ 2 min 30.
+  - **Modèle image** : FLUX.2 klein (4B, rapide ; 9B, plus fin, environ 15 s) pour créer ou modifier une image ; MOSS-Image pour créer seulement (environ 2 min). Les versions « encodeur uncensored » ne refusent aucun prompt. La liste ne montre que les modèles installés sur le Mac.
+  - **LoRA** (avec klein) : un style ou un contenu appris en plus, à doser avec **Force** (1 par défaut, baissez si l'image se déforme).
+  - Pour effacer un résultat : la dernière image générée est sélectionnée d'office (cadre orange) ; cliquez une autre vignette de l'historique pour en choisir une autre, puis **Supprimer la sélection**. La sélection passe à l'image suivante : cliquez plusieurs fois pour en effacer plusieurs. L'effacement est définitif.
+  - **Repassez en mode LLM quand vous avez fini** : bouton **Repasser en mode LLM** de la page de diffusion (panneau à droite), ou bouton de la page `http://192.168.1.92:8080`. Le chat revient en 10 à 20 s.
 - **Le modèle peut chercher sur Internet** pour l'actualité ou une information récente : il lance une recherche, lit les pages utiles et cite ses sources. Demandez-le simplement, par exemple « quelles sont les actualités du jour ? ». Il ne peut pas télécharger de logiciel (`pip install`…).
 
 ## 3. Agents de code en terminal
@@ -304,6 +312,7 @@ models:
 | Le modèle « réfléchit » longtemps | niveau Max : jusqu'à 24 576 tokens de réflexion (environ 8 minutes) | normal pour une question difficile ; pour une question simple, passez en Medium (section 1, « Niveau de réflexion ») |
 | Erreurs d'appel d'outils (tool calling), JSON brut affiché | client configuré en mode « Ollama » au lieu d'« OpenAI compatible » | choisissez le fournisseur **OpenAI compatible**, avec la base URL qui finit par `/v1` |
 | « context length exceeded » / contexte dépassé | la conversation dépasse 262 144 tokens | compactez (`/compact`, `/compress` selon le client) ou démarrez une nouvelle session |
+| `503` « Serveur en mode diffusion » | quelqu'un génère des images ou des vidéos : le LLM est déchargé | ouvrez `http://192.168.1.92:8080` dans un navigateur pour repasser en mode LLM, après vous être assuré que plus personne ne génère |
 | Mauvais nom de modèle | le modèle de secours est chargé à la place du principal | `GET /v1/models` (section 1) indique le modèle disponible en ce moment |
 
 ## 6. Bonnes pratiques

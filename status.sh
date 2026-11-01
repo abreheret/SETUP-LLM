@@ -5,6 +5,16 @@
 source /Users/amaury/DEV/SETUP-LLM/models.conf
 LABEL=fr.local.llm-server
 
+echo "== Mode =="
+MODE=llm
+[[ -f $MODE_FILE ]] && MODE=$(<$MODE_FILE)
+echo "  $MODE$([[ -d $MODE_LOCK ]] && echo ' (bascule en cours)')   (changer : mode.sh llm|diffusion)"
+if [[ $MODE == diffusion ]]; then
+  DPID=$(pgrep -f "setup-diffusion/app.py" | head -1)
+  [[ -n $DPID ]] && echo "  diffusion : PID $DPID, $(ps -o rss= -p $DPID | awk '{printf "%.1f Go", $1/1e6}')" ||
+    echo "  diffusion : aucun processus (voir logs/diffusion.log)"
+fi
+
 echo "== Service =="
 if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
   launchctl print "gui/$(id -u)/$LABEL" | awk -F' = ' '/^\tstate|^\tpid|last exit code/ {gsub(/^\t+/, "", $1); print "  " $1 " : " $2}'
@@ -38,6 +48,7 @@ NAME=$(scutil --get LocalHostName)
 for IF in en0 en1; do
   IP=$(ipconfig getifaddr $IF 2>/dev/null) || continue
   echo "  $IF : http://$IP:$PORT/v1   (interface web : http://$IP:$PORT, avec micro : https://$IP:8443)"
+  echo "        images et video : http://$IP:$DIFFUSION_PORT"
 done
 echo "  Bonjour : http://$NAME.local:$PORT/v1   (WSL2 : utiliser l'IP)"
 

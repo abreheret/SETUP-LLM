@@ -12,7 +12,7 @@ Usage : uv run --no-project --with markdown python /Users/amaury/DEV/SETUP-LLM/t
 - Les fichiers de l'interface sont telecharges depuis le serveur qui tourne (http://127.0.0.1:8080),
   seulement s'il sert son interface integree. S'il sert deja la copie (marqueur present) et que la
   version de llama-server n'a pas change, la copie existante est reutilisee : seules l'injection et
-  la doc sont refaites.
+  la doc sont refaites. Serveur arrete (mode diffusion, mode.sh) : la copie existante est reutilisee.
 - webui/.llama-version enregistre la version copiee. start.sh n'ajoute --path que si elle correspond
   a la version installee : apres une mise a jour de llama.cpp, le serveur repart sur l'interface
   integree, et il suffit de relancer ce script puis de redemarrer le service.
@@ -156,9 +156,15 @@ def patch_service_worker(dest):
 
 def main():
     version = llama_version()
-    serving_copy = MARKER in fetch("index.html").decode("utf-8", "replace")
     stamp = OUT / ".llama-version"
     have_copy = (OUT / "index.html").exists() and stamp.exists() and stamp.read_text().strip() == version
+    try:
+        serving_copy = MARKER in fetch("index.html").decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError):
+        # Serveur arrete (mode diffusion, voir mode.sh) : la copie a jour suffit pour refaire l'injection.
+        if not have_copy:
+            sys.exit(f"{SERVER} ne repond pas et aucune copie a jour : relancer en mode LLM (mode.sh llm).")
+        serving_copy = True
 
     if serving_copy and not have_copy:
         sys.exit(

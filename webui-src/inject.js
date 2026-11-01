@@ -15,6 +15,9 @@
 // Voix : bouton micro a cote du bouton d'envoi (dictee transcrite par whisper-server via
 // https://<ip>:8443/whisper/, voir voice/) et bouton "Lire a voix haute" sous chaque reponse (voix du
 // systeme, francais ou anglais selon le texte). Le micro n'est autorise par les navigateurs qu'en HTTPS.
+// Entree "Images et video" : bascule le Mac en mode diffusion (mode.sh, tools/mode-server.py), puis
+// redirige vers la page de generation (port 7860). En mode diffusion, l'interface mise en cache par le
+// service worker (localhost, HTTPS) s'afficherait sans serveur : un ecran explique la situation.
 (function () {
   const DATA = window.__SETUP_LLM_DOCS;
   const ROOT_ID = "setup-llm-docs";
@@ -434,14 +437,15 @@
     document.getElementById("setup-llm-notice")?.remove();
     const box = document.createElement("div");
     box.id = "setup-llm-notice";
-    box.innerHTML = html + '<div style="text-align:right;margin-top:.5rem"><button type="button">OK</button></div>';
+    box.innerHTML =
+      html + '<div style="text-align:right;margin-top:.5rem"><button type="button" class="setup-llm-notice-ok">OK</button></div>';
     box.style.cssText =
       "position:fixed;z-index:2147482500;max-width:24rem;padding:.8rem 1rem;border-radius:.6rem;font-size:.85rem;" +
       "line-height:1.45;background:#1f1f22;color:#ececee;border:1px solid #3a3a40;box-shadow:0 8px 24px rgba(0,0,0,.35)";
     box.querySelector("a")?.setAttribute("style", "color:#7aa7ff;text-decoration:underline");
-    box.querySelector("button").style.cssText =
+    box.querySelector(".setup-llm-notice-ok").style.cssText =
       "padding:.2rem .8rem;border-radius:.4rem;border:1px solid #3a3a40;background:#2a2a2e;color:inherit;cursor:pointer";
-    box.querySelector("button").addEventListener("click", () => box.remove());
+    box.querySelector(".setup-llm-notice-ok").addEventListener("click", () => box.remove());
     document.body.appendChild(box);
     const r = anchor.getBoundingClientRect();
     box.style.left = Math.max(8, Math.min(r.right - box.offsetWidth, innerWidth - box.offsetWidth - 8)) + "px";
@@ -697,6 +701,141 @@
   // Chrome charge la liste des voix apres coup.
   if ("speechSynthesis" in window) speechSynthesis.getVoices();
 
+  // --- Bascule vers la diffusion -----------------------------------------------------------------
+  // En mode LLM, tools/mode-server.py occupe le port de la diffusion : POST /mode y lance mode.sh.
+  // Page en HTTPS (port 8443, Caddy) : meme adresse, chemin /setup-llm-mode, sinon contenu mixte bloque.
+
+  const DIFFUSION_PORT = "7860";
+  const IMAGE_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">' +
+    '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/>' +
+    '<path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>';
+
+  async function switchToDiffusion(box) {
+    const msg = box.querySelector(".setup-llm-mode-msg");
+    const diffusionUrl = `http://${location.hostname}:${DIFFUSION_PORT}/`;
+    const modeUrl = location.protocol === "https:" ? "./setup-llm-mode" : diffusionUrl + "mode";
+    const headers = { "Content-Type": "application/json" };
+    if (apiKey()) headers.Authorization = "Bearer " + apiKey();
+    try {
+      const r = await origFetch(modeUrl, { method: "POST", headers, body: JSON.stringify({ mode: "diffusion" }) });
+      if (r.status === 401) throw new Error("clé API absente ou invalide : saisissez-la dans Settings");
+      if (!r.ok && r.status !== 409) throw new Error("HTTP " + r.status);
+    } catch (e) {
+      msg.textContent = "Bascule impossible : " + e.message + ". Sur le Mac : mode.sh diffusion.";
+      return false;
+    }
+    // Attente de la page de diffusion. En HTTPS, la meme route mene a Gradio une fois la bascule
+    // faite (reponse sans l'en-tete X-Setup-Llm-Mode) ; en HTTP, requete sans CORS (reponse opaque) :
+    // la page d'attente libere le port des le debut de la bascule, toute reponse vient donc de Gradio.
+    const t0 = Date.now();
+    await new Promise((r) => setTimeout(r, 3000));
+    while (Date.now() - t0 < 600000) {
+      msg.textContent = `Chargement de la diffusion… (${Math.round((Date.now() - t0) / 1000)} s)`;
+      try {
+        if (location.protocol === "https:") {
+          const r = await origFetch(modeUrl, { cache: "no-store" });
+          if (!r.headers.get("X-Setup-Llm-Mode")) break;
+        } else {
+          await origFetch(diffusionUrl, { mode: "no-cors", cache: "no-store" });
+          break;
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    location.href = diffusionUrl;
+    return true;
+  }
+
+  // Mode diffusion : ./mode est servi par tools/mode-server.py (en-tete X-Setup-Llm-Mode). En mode LLM,
+  // llama-server repond 404 sans cet en-tete.
+  async function checkMode() {
+    let r;
+    try {
+      r = await origFetch("./mode", { cache: "no-store" });
+    } catch {
+      return;
+    }
+    if (r.headers.get("X-Setup-Llm-Mode") !== "diffusion" || document.getElementById("setup-llm-mode-screen")) return;
+    const screen = document.createElement("div");
+    screen.id = "setup-llm-mode-screen";
+    screen.style.cssText =
+      "position:fixed;inset:0;z-index:2147482400;display:flex;align-items:center;justify-content:center;padding:16px;" +
+      "background:rgba(10,10,12,.92);color:#ececee;font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif";
+    const url = `http://${location.hostname}:${DIFFUSION_PORT}/`;
+    screen.innerHTML =
+      '<div style="max-width:30rem;background:#18181a;border:1px solid #2a2a2e;border-radius:12px;padding:1.5rem">' +
+      '<h2 style="margin:0 0 .75rem;font-size:1.25rem">Serveur en mode diffusion</h2>' +
+      "<p>Le modèle de langage est déchargé : le Mac génère des images et des vidéos. Le chat revient " +
+      "quand quelqu'un repasse en mode LLM.</p>" +
+      `<p>Page de génération : <a href="${url}" style="color:#7aa7ff">${url}</a></p>` +
+      '<p><button type="button" style="padding:.5rem .9rem;border-radius:8px;border:1px solid #2563eb;' +
+      'background:#2563eb;color:#fff;cursor:pointer">Repasser en mode LLM</button></p>' +
+      '<p class="msg" style="color:#9a9aa0;font-size:.9rem;min-height:1.4rem"></p></div>';
+    const btn = screen.querySelector("button");
+    const msg = screen.querySelector(".msg");
+    btn.addEventListener("click", async () => {
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = "1";
+        btn.textContent = "Confirmer : décharger la diffusion";
+        return;
+      }
+      btn.disabled = true;
+      const headers = { "Content-Type": "application/json" };
+      if (apiKey()) headers.Authorization = "Bearer " + apiKey();
+      try {
+        const r2 = await origFetch("./mode", { method: "POST", headers, body: JSON.stringify({ mode: "llm" }) });
+        if (r2.status === 401) throw new Error("clé API absente ou invalide : saisissez-la dans Settings");
+        if (!r2.ok && r2.status !== 409) throw new Error("HTTP " + r2.status);
+      } catch (e) {
+        msg.textContent = "Bascule impossible : " + e.message + ". Sur le Mac : mode.sh llm.";
+        btn.disabled = false;
+        return;
+      }
+      const t0 = Date.now();
+      while (Date.now() - t0 < 600000) {
+        await new Promise((res) => setTimeout(res, 2000));
+        msg.textContent = `Chargement du LLM… (${Math.round((Date.now() - t0) / 1000)} s)`;
+        try {
+          if ((await (await origFetch("./health", { cache: "no-store" })).json()).status === "ok") break;
+        } catch {}
+      }
+      location.reload();
+    });
+    document.body.appendChild(screen);
+  }
+
+  function openDiffusion(anchor) {
+    showNotice(
+      anchor,
+      "<b>Images et vidéo</b><br>Le Mac ne garde qu'un modèle en mémoire : passer en mode diffusion " +
+        "<b>décharge le LLM</b>. Le chat et les clients de code (OpenCode, Qwen Code…) sont coupés pour tous " +
+        "les utilisateurs jusqu'au retour en mode LLM, depuis la page de diffusion." +
+        '<div style="margin-top:.6rem"><button type="button" class="setup-llm-mode-go">Passer en mode diffusion</button></div>' +
+        '<div class="setup-llm-mode-msg" style="margin-top:.4rem;opacity:.8"></div>'
+    );
+    const box = document.getElementById("setup-llm-notice");
+    const go = box.querySelector(".setup-llm-mode-go");
+    go.style.cssText =
+      "padding:.3rem .8rem;border-radius:.4rem;border:1px solid #ef4444;background:transparent;color:#ef4444;cursor:pointer";
+    go.addEventListener("click", async () => {
+      // Second clic pour confirmer, comme la suppression des fichiers.
+      if (!go.dataset.armed) {
+        go.dataset.armed = "1";
+        go.textContent = "Confirmer : décharger le LLM";
+        return;
+      }
+      go.disabled = true;
+      go.textContent = "Bascule en cours…";
+      if (!(await switchToDiffusion(box))) {
+        go.disabled = false;
+        delete go.dataset.armed;
+        go.textContent = "Passer en mode diffusion";
+      }
+    });
+  }
+
   // --- Entree de menu ----------------------------------------------------------------------------
 
   // Menu deplie : bouton avec le texte "Settings". Menu replie : icone seule, aria-label="Settings".
@@ -726,6 +865,7 @@
   const ENTRIES = [
     { id: "setup-llm-docs-link", label: "Documentation", icon: ICON, open: () => openDocs() },
     { id: "setup-llm-files-link", label: "Fichiers", icon: FILES_ICON, open: () => openDocs(FILES_PAGE) },
+    { id: "setup-llm-diffusion-link", label: "Images et vidéo", icon: IMAGE_ICON, open: (link) => openDiffusion(link) },
   ];
 
   // Ecran "Access denied / Enter API Key" (pas encore de mot de passe) : pas de menu, donc un bouton
@@ -785,7 +925,7 @@
       link.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        entry.open();
+        entry.open(link);
       });
       prev.insertAdjacentElement("afterend", clone);
       prev = clone;
@@ -803,6 +943,7 @@
   addDownloadButtons();
   addMicButton();
   addSpeakButtons();
+  checkMode();
 
   const wanted = new URLSearchParams(location.search).get("docs");
   if (wanted !== null) {

@@ -12,12 +12,15 @@
 #                lecture a voix haute dans la page (etape 3, etape 6 ter, voice/)
 #   26/10/2026 : un dossier par conversation (/work/<id>, efface avec elle) dans le volume Docker
 #                setup-llm-fichiers, /work non listable ; suppression depuis le menu Fichiers
+#   01/11/2026 : mode diffusion (images FLUX.2 klein, video Wan 2.2, page Gradio :7860) et bascule
+#                LLM <-> diffusion (mode.sh, tools/mode-server.py) : etape 6 quater, etape 7
 #
-# Usage : ./install.sh [--no-dspark] [--no-models] [--no-tools] [--no-voice] [--no-sudo] [--yes]
+# Usage : ./install.sh [--no-dspark] [--no-models] [--no-tools] [--no-voice] [--no-diffusion] [--no-sudo] [--yes]
 #   --no-dspark : ne pas installer mlx-dspark ni le modele MLX (profil 27b-dspark)
 #   --no-models : ne rien telecharger (modeles deja presents ou copies a la main)
 #   --no-tools  : ne pas installer Colima ni le conteneur des outils (interface web sans outils)
 #   --no-voice  : ne pas installer la dictee (whisper-server) ni l'acces HTTPS :8443 (Caddy)
+#   --no-diffusion : ne pas installer la diffusion (images et video) ni la bascule LLM <-> diffusion
 #   --no-sudo   : sauter les etapes systeme qui demandent sudo (limite GPU, veille, pare-feu)
 #   --yes       : repondre oui a toutes les confirmations (sudo et gros telechargements compris)
 #
@@ -52,17 +55,23 @@ MLX_REPO=mlx-community/Qwen3.8-27B-8bit
 DFLASH_REPO=incoai/Qwen3.8-27B-DFlash2
 WHISPER_REPO=ggerganov/whisper.cpp
 WHISPER_FILE=ggml-large-v3-turbo.bin
+# Diffusion (setup-diffusion/app.py) : modeles lus par diffusers dans le cache Hugging Face.
+DIFF_IMAGE_REPO=black-forest-labs/FLUX.2-klein-4B
+DIFF_VIDEO_REPO=Wan-AI/Wan2.2-TI2V-5B-Diffusers
+DIFF_PACKAGES=(torch torchvision diffusers transformers accelerate sentencepiece protobuf ftfy
+  huggingface_hub imageio imageio-ffmpeg gradio peft)
 
-WITH_DSPARK=1 WITH_MODELS=1 WITH_TOOLS=1 WITH_VOICE=1 WITH_SUDO=1 ASSUME_YES=0
+WITH_DSPARK=1 WITH_MODELS=1 WITH_TOOLS=1 WITH_VOICE=1 WITH_DIFFUSION=1 WITH_SUDO=1 ASSUME_YES=0
 for arg in "$@"; do
   case $arg in
     --no-dspark) WITH_DSPARK=0 ;;
     --no-models) WITH_MODELS=0 ;;
     --no-tools) WITH_TOOLS=0 ;;
     --no-voice) WITH_VOICE=0 ;;
+    --no-diffusion) WITH_DIFFUSION=0 ;;
     --no-sudo) WITH_SUDO=0 ;;
     --yes) ASSUME_YES=1 ;;
-    -h|--help) sed -n '2,22p' $0; exit 0 ;;
+    -h|--help) sed -n '2,25p' $0; exit 0 ;;
     *) echo "Option inconnue : $arg" >&2; exit 1 ;;
   esac
 done
@@ -304,9 +313,40 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------
+step "Etape 6 quater : diffusion (images et video) et bascule LLM <-> diffusion"
+# ---------------------------------------------------------------------------------------------
+# Page Gradio setup-diffusion/app.py (FLUX.2 klein 4B, Wan 2.2 TI2V 5B), dans son propre venv. Un seul
+# moteur en memoire a la fois : mode.sh decharge l'un et charge l'autre (LaunchAgents a l'etape 7).
+[[ -f $ROOT/mode ]] || echo llm > $ROOT/mode
+if (( ! WITH_DIFFUSION )); then
+  warn "etape sautee (--no-diffusion)"
+else
+  DVENV=$ROOT/setup-diffusion/venv
+  [[ -x $DVENV/bin/python ]] || uv venv -q --python 3.12 $DVENV
+  VIRTUAL_ENV=$DVENV uv pip install -q $DIFF_PACKAGES
+  $DVENV/bin/python -c 'import torch; assert torch.backends.mps.is_available()' 2>/dev/null &&
+    ok "venv diffusion : $($DVENV/bin/python -c 'import diffusers, gradio, torch; print("torch", torch.__version__, "diffusers", diffusers.__version__, "gradio", gradio.__version__)' 2>/dev/null)" ||
+    warn "MPS indisponible dans $DVENV : la diffusion tournerait sur le CPU"
+  if (( WITH_MODELS )); then
+    echo "  modeles : FLUX.2 klein 4B (16 Go environ) et Wan 2.2 TI2V 5B ($(total_size_gb $DIFF_VIDEO_REPO) Go), dans $MODELS"
+    if confirm "Telecharger (ou verifier) les modeles de diffusion ?"; then
+      # Sans le fichier flux-2-klein-4b.safetensors (7,75 Go), copie du transformer pour d'autres outils.
+      caffeinate -i hf download $DIFF_IMAGE_REPO --local-dir $MODELS/flux.2-klein-4b --exclude 'flux-2-klein-4b.safetensors' --exclude '*.jpg' >/dev/null &&
+        ok "$DIFF_IMAGE_REPO" || warn "$DIFF_IMAGE_REPO : telechargement incomplet (relancer install.sh)"
+      caffeinate -i hf download $DIFF_VIDEO_REPO --local-dir $MODELS/wan2.2-ti2v-5b >/dev/null &&
+        ok "$DIFF_VIDEO_REPO" || warn "$DIFF_VIDEO_REPO : telechargement incomplet (relancer install.sh)"
+    else
+      warn "modeles de diffusion non telecharges : ils le seront a la premiere generation"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------------------------
 step "Etape 7 : demarrage automatique (LaunchAgents)"
 # ---------------------------------------------------------------------------------------------
-# fr.local.llm-server : llama-server ; fr.local.whisper-server et fr.local.llm-https : voix (etape 6 ter).
+# fr.local.llm-server : llama-server ; fr.local.whisper-server et fr.local.llm-https : voix (etape 6 ter) ;
+# fr.local.diffusion et fr.local.llm-mode : diffusion et bascule (etape 6 quater). llama-server et la
+# diffusion ne demarrent que dans leur mode (fichier mode) : l'autre sort aussitot, sans relance.
 install_agent() {
   local label=$1 plist=$HOME/Library/LaunchAgents/$1.plist
   sed "s|@ROOT@|$ROOT|g" $ROOT/system/$label.plist > $plist
@@ -326,6 +366,11 @@ if (( WITH_VOICE )); then
   install_agent fr.local.whisper-server
   install_agent fr.local.llm-https
   ok "LaunchAgents fr.local.whisper-server et fr.local.llm-https charges"
+fi
+if (( WITH_DIFFUSION )); then
+  install_agent fr.local.diffusion
+  install_agent fr.local.llm-mode
+  ok "LaunchAgents fr.local.diffusion et fr.local.llm-mode charges (mode $(<$ROOT/mode))"
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -351,6 +396,9 @@ elif (( ! WITH_SUDO )); then
 else
   APPS=($(realpath $(command -v llama-server)))
   [[ -x $ROOT/venv-dspark/bin/python ]] && APPS+=($(realpath $ROOT/venv-dspark/bin/python))
+  # Diffusion (port 7860) et pages d'attente de tools/mode-server.py (ports 7860 et 8080).
+  [[ -x $ROOT/setup-diffusion/venv/bin/python ]] && APPS+=($(realpath $ROOT/setup-diffusion/venv/bin/python))
+  (( WITH_DIFFUSION )) && APPS+=(/usr/bin/python3)
   if confirm "sudo : autoriser ${APPS[*]} dans le pare-feu ?"; then
     for app in $APPS; do sudo $FW --add $app; sudo $FW --unblockapp $app; done
     ok "binaires autorises"

@@ -20,6 +20,15 @@ fi
 mkdir -p $LOG_DIR
 LOG=$LOG_DIR/llm-server.log
 exec >>$LOG 2>&1
+
+# Mode diffusion (mode.sh) : le LLM reste decharge. Sortie en 0 : launchd ne relance pas le service
+# (KeepAlive SuccessfulExit false), mode.sh le rechargera.
+if [[ -f $MODE_FILE && $(<$MODE_FILE) == diffusion ]]; then
+  echo "$(date '+%F %T') mode diffusion actif : llama-server non demarre (mode.sh llm pour revenir)"
+  exit 0
+fi
+# Juste apres une bascule, tools/mode-server.py peut encore occuper le port quelques instants.
+for i in {1..20}; do lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 0.5; done
 echo "===== $(date '+%F %T') demarrage profil $PROFILE ($ENGINE, alias $ALIAS) ====="
 
 # caffeinate -s : empeche la veille systeme uniquement sur secteur, sans effet sur batterie.

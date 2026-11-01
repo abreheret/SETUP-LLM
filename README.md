@@ -22,6 +22,7 @@ Installation faite les 19 et 20 octobre 2026, en suivant `SETUP_LLM_SERVER.md`. 
 | Réglages système | limite GPU à 110 Go (LaunchDaemon `fr.local.iogpu-wired-limit`), pas de veille sur secteur (`pmset`) |
 | Outils de l'interface web | **Colima** 0.10.3 (VM Linux, démarrée au login par `brew services`) et client `docker` 29.9.2 ; conteneur `setup-llm-tools` où le modèle exécute ses commandes ; fichiers produits dans le volume Docker `setup-llm-fichiers` ; recherche web (`setup-llm-web`, SearXNG `setup-llm-searxng`) |
 | Voix de l'interface web | **whisper.cpp** 1.9.5 (`whisper-server`, modèle `large-v3-turbo`, LaunchAgent `fr.local.whisper-server`) pour la dictée ; **Caddy** 2.11.7 (LaunchAgent `fr.local.llm-https`) pour l'accès HTTPS sur le port 8443, exigé par les navigateurs pour le micro |
+| Diffusion (images et vidéo) | page **Gradio** 6.31 sur le port 7860 (`setup-diffusion/app.py`, diffusers 0.42.1, PyTorch 2.15 sur MPS, venv `setup-diffusion/venv`) : **FLUX.2 klein 4B** pour les images, **Wan 2.2 TI2V 5B** pour la vidéo (installés par `install.sh`), autres modèles d'image et LoRA en option ; LaunchAgents `fr.local.diffusion` et `fr.local.llm-mode` (bascule) |
 
 **Modèles** (dans `models/`, un seul chargé à la fois) :
 
@@ -30,6 +31,19 @@ Installation faite les 19 et 20 octobre 2026, en suivant `SETUP_LLM_SERVER.md`. 
 | `flash` (par défaut) | `qwen3.8-flash-next` | Qwen3.8-Flash-Next **UD-Q4_K_XL** (103,7 Gio, 4 fichiers) + tête MTP Q8_0 autonome + vision (`mmproj-F16.gguf`, 0,9 Go) | modèle principal : MoE 125B, environ 6B actifs, plus 51B d'embedding n-gram |
 | `27b` | `qwen3.8-27b` | Qwen3.8-27B **Q8_0** GGUF (29 Go) | secours, sous llama.cpp, 2 utilisateurs en parallèle |
 | `27b-dspark` | `qwen3.8-27b` | Qwen3.8-27B MLX 8 bits + drafter DFlash 2 | secours rapide pour 1 utilisateur (requêtes traitées l'une après l'autre) |
+
+Le même dossier contient aussi les modèles du mode diffusion :
+
+| Dossier | Modèle | Taille | Source |
+|---|---|---|---|
+| `flux.2-klein-4b/` | FLUX.2 klein 4B, images | 16 Go | `install.sh` |
+| `wan2.2-ti2v-5b/` | Wan 2.2 TI2V 5B, vidéo | 34,2 Go | `install.sh` |
+| `klein-encoder/` | encodeur de texte de klein 4B sans refus (`ponpoke/flux2-klein-4b-uncensored-text-encoder`) | 8 Go utiles | optionnel, à la main |
+| `flux.2-klein-9b/`, `klein-encoder-9b/` | FLUX.2 klein 9B et son encodeur sans refus (`black-forest-labs/FLUX.2-klein-9B`, `ponpoke/flux2-klein-9b-uncensored-text-encoder`, dépôts gated) | 34,7 + 16,4 Go | optionnel, à la main |
+| `MOSS-Image/` | MOSS-Image avec LoRA fusionnée (`axiomofmind/Moss-image-v2-uncensored-lora`, dossier `merged-model/`) | 27,2 Go | optionnel, à la main |
+| `loras/` | LoRA pour klein (`.safetensors`) | 0,2 à 0,3 Go chacune | optionnel, à la main |
+
+Commandes de téléchargement des modèles optionnels : `setup-diffusion/setup-diffusion.md`. La page ne propose que les modèles présents et complets.
 
 **Écarts par rapport au plan initial.** Ils ont été validés pendant l'installation :
 - **UD-Q4_K_XL au lieu d'une quantization de moins de 85 Go.** Le modèle fait en réalité 177B paramètres, embedding n-gram compris : aucune quantization 4 bits ne fait moins de 85 Go.
@@ -53,6 +67,7 @@ Le service démarre tout seul à l'ouverture de session.
 | Lancer à la main, sans le service | `./start.sh [flash|27b|27b-dspark]` (service arrêté avant) |
 | Changer le mot de passe | `./set-password.sh <nouveau>` (12 caractères minimum, sans espace ; redémarre le service) |
 | Journaux | `logs/llm-server.log` (serveur), `logs/launchd.*.log` (lancement) |
+| Passer en mode diffusion, revenir au LLM | `./mode.sh diffusion`, `./mode.sh llm` ; `./mode.sh` affiche le mode (voir plus bas) |
 
 Tous les paramètres sont dans **`models.conf`** :
 - le profil par défaut ;
@@ -60,6 +75,41 @@ Tous les paramètres sont dans **`models.conf`** :
 - le nombre d'utilisateurs simultanés (`-np`) ;
 - le MTP ;
 - le plafond de réflexion.
+
+**Mode diffusion : images et vidéo à la place du LLM** (ajouté le 1er novembre 2026). Le LLM occupe environ 105 Go de mémoire : il ne peut pas tourner en même temps que la diffusion. Un seul moteur est donc chargé à la fois, et on bascule de l'un à l'autre.
+- **Basculer** :
+  - **sur le Mac** : `./mode.sh diffusion` ou `./mode.sh llm` ;
+  - **depuis l'interface web du LLM** : entrée **Images et vidéo** du menu, sous Fichiers, puis un second clic pour confirmer ; la page part ensuite sur la diffusion ;
+  - **depuis la page de diffusion** : bouton **Repasser en mode LLM**.
+  - Le mode est gardé au redémarrage du Mac (fichier `mode`, non versionné).
+- **Page de diffusion** : `http://<IP_DU_MAC>:7860`. Mot de passe : celui du LLM ; nom d'utilisateur au choix.
+  - Image : texte vers image, ou modification d'une à quatre images jointes (FLUX.2 klein seulement).
+    - Liste **Modèle image** : FLUX.2 klein 4B ou 9B, chacun avec son encodeur officiel ou sans refus, et MOSS-Image (texte vers image seulement, 30 étapes). Elle ne montre que les modèles présents et complets dans `models/`, relus à chaque ouverture de la page : un modèle ajouté apparaît sans redémarrage. Liste des modèles connus : `IMAGE_VARIANTS` dans `app.py`.
+    - Liste **LoRA** et curseur **Force** : fichiers `.safetensors` de `models/loras/`, seulement ceux qui vont avec le klein choisi (nombre de blocs lu dans l'en-tête du fichier).
+  - Vidéo : texte vers vidéo, ou animation de la première image jointe. Le choix disparaît si Wan 2.2 est absent.
+  - Sorties dans `setup-diffusion/outputs/` (non versionné), avec un `.json` par fichier (prompt, seed, modèle, LoRA, durée).
+  - Effacement depuis la page : la dernière image générée est sélectionnée d'office ; un clic sur une vignette en choisit une autre ; **Supprimer la sélection** efface le fichier, son `.json` et ses copies dans le cache, puis sélectionne l'image suivante. Les fichiers des sessions passées restent dans le dossier.
+  - Cache de Gradio (copies des images affichées et jointes) dans `setup-diffusion/cache/` au lieu de `/var/folders`, vidé de ce qui a plus d'une heure.
+  - Détails dans `setup-diffusion/setup-diffusion.md`.
+- **Fonctionnement** :
+  - `mode.sh` décharge le moteur actif (`launchctl bootout`), attend la fin du processus pour que la mémoire soit libérée, puis charge l'autre et attend qu'il réponde.
+  - `start.sh` et `setup-diffusion/start.sh` sortent aussitôt si le mode ne les concerne pas ; leurs LaunchAgents ne relancent un moteur que s'il a planté (`KeepAlive` / `SuccessfulExit false`).
+  - Le service `fr.local.llm-mode` (`tools/mode-server.py`, Python du système) occupe le port du moteur arrêté.
+    - En mode diffusion, le port 8080 répond **503** avec un message en JSON (« serveur en mode diffusion ») : les clients (OpenCode, Qwen Code…) affichent une erreur claire. Le navigateur y affiche une page avec le bouton de retour.
+    - En mode LLM, le port 7860 affiche une page « mode LLM actif » avec le bouton de bascule (mot de passe demandé).
+  - L'interface web en cache (service worker, sur `localhost` et `https://…:8443`) affiche le même écran en mode diffusion.
+  - API de bascule : `POST /mode {"mode": "llm"|"diffusion"}` avec le mot de passe, sur le port du moteur arrêté (`/setup-llm-mode` sur le port 8443). `GET /mode` donne l'état. Une seule bascule à la fois (`409` sinon).
+- **Mesures** (1er novembre 2026) :
+
+| Opération | Durée |
+|---|---|
+| LLM vers diffusion (page prête ; chaque modèle se charge à sa première génération) | 6 s, jusqu'à 50 s si llama-server tarde à rendre sa mémoire |
+| Diffusion vers LLM (Flash-Next prêt) | 8 à 22 s |
+| Image 1024×1024, FLUX.2 klein 4B, 4 étapes | 4 à 10 s, 6 s la première fois avec le chargement |
+| Image 1024×1024, FLUX.2 klein 9B, 4 étapes, avec ou sans LoRA | 12 à 20 s |
+| Image 1024×1024, MOSS-Image, 30 étapes | 110 s |
+| Vidéo 1280×704, 17 images (0,7 s), 30 étapes, texte ou image de départ | 153 à 167 s |
+| Mémoire de la page avec les trois pipelines chargés | 42 Go (mémoire verrouillée : 4 Go en mode diffusion, 107 Go en mode LLM) |
 
 ## 3. Se connecter
 
@@ -177,13 +227,14 @@ Paramètres communs aux profils llama.cpp (`CTX_ARGS` dans `models.conf`) : `-np
 | Colima, `docker`, VM, conteneurs `setup-llm-tools`, `setup-llm-web` et `setup-llm-searxng` (environ 2,5 Go sur disque) | `brew services stop colima && colima delete -f && brew uninstall colima docker && brew autoremove` ; les fichiers produits (volume `setup-llm-fichiers`) disparaissent avec la VM ; dossier vide `~/LLM-fichiers` : `rmdir ~/LLM-fichiers` |
 | Jeton Hugging Face `~/.cache/huggingface/token` | `hf auth logout`, puis révoquez le jeton sur huggingface.co |
 | Modèles (environ 175 Go), venv, Python, journaux, mot de passe | `rm -rf models venv-dspark python logs password` dans ce dossier |
+| Diffusion : LaunchAgents `fr.local.diffusion` et `fr.local.llm-mode`, venv, modèles (environ 50 Go dans `models/`) | `for L in diffusion llm-mode; do launchctl bootout gui/$(id -u)/fr.local.$L; rm ~/Library/LaunchAgents/fr.local.$L.plist; done; rm -rf setup-diffusion/venv setup-diffusion/outputs setup-diffusion/cache mode models/flux.2-klein-4b models/wan2.2-ti2v-5b` ; modèles optionnels : `rm -rf models/klein-encoder models/flux.2-klein-9b models/klein-encoder-9b models/MOSS-Image models/loras` ; remettre le LLM avant : `./mode.sh llm` |
 
 ## 9. Réinstaller : `install.sh`
 
 ```bash
 cd /Users/amaury/DEV/SETUP-LLM
 ./install.sh            # tout
-./install.sh --help     # options : --no-dspark, --no-models, --no-tools, --no-voice, --no-sudo, --yes
+./install.sh --help     # options : --no-dspark, --no-models, --no-tools, --no-voice, --no-diffusion, --no-sudo, --yes
 ```
 
 Le script rejoue toute l'installation et peut être relancé sans risque : chaque étape vérifie d'abord ce qui est déjà fait. Il :
@@ -193,7 +244,7 @@ Le script rejoue toute l'installation et peut être relancé sans risque : chaqu
 4. télécharge les modèles, dont le fichier de vision de Flash-Next (`mmproj-F16.gguf`) et le modèle de dictée Whisper (`ggml-large-v3-turbo.bin`), avec vérification de la taille et du sha256, et 5 essais en cas de coupure ;
 5. installe mlx-dspark et le lien `models/mlx-alias/qwen3.8-27b` ;
 6. crée le mot de passe s'il n'existe pas, puis installe Colima et les conteneurs de l'interface web : outils (shell, fichiers) et recherche web avec SearXNG (`tools-runtime/setup.sh`, sauf avec `--no-tools`), et enfin `whisper-cpp` et `caddy` pour la voix (sauf avec `--no-voice`) ;
-7. installe les LaunchAgents : serveur, et pour la voix `fr.local.whisper-server` et `fr.local.llm-https` ;
+7. crée le venv de la diffusion (`setup-diffusion/venv`, Python 3.12, PyTorch, diffusers, Gradio) et télécharge FLUX.2 klein 4B et Wan 2.2 TI2V 5B dans `models/` (environ 50 Go, sauf avec `--no-diffusion`), puis installe les LaunchAgents : serveur ; pour la voix `fr.local.whisper-server` et `fr.local.llm-https` ; pour la diffusion `fr.local.diffusion` et `fr.local.llm-mode` ;
 8. règle la veille avec `pmset` (`sudo`) ;
 9. autorise les serveurs dans le pare-feu s'il est actif (`sudo`) ;
 10. vérifie l'accès via l'IP du réseau (200 avec le mot de passe, 401 sans) et, pour le profil `flash`, que la vision est active ; contrôle aussi que les outils tournent dans le conteneur isolé, que `web_search` répond, que le HTTPS 8443 répond et que la dictée transcrit une phrase générée par `say` ;
@@ -216,6 +267,10 @@ Il faut un jeton de type « Read », copié dans le presse-papiers.
 | `install.sh` | installation complète et idempotente |
 | `models.conf` | profils de modèles et paramètres serveur |
 | `start.sh`, `switch.sh`, `status.sh`, `set-password.sh` | exploitation au quotidien |
+| `mode.sh` | bascule LLM ↔ diffusion |
+| `tools/mode-server.py` | pages d'attente et API de bascule sur le port du moteur arrêté (LaunchAgent `fr.local.llm-mode`) |
+| `setup-diffusion/` | diffusion : `app.py` (page Gradio), `gen_image.py` et `gen_video.py` (ligne de commande, en mode diffusion), `start.sh` (lancé par le LaunchAgent), `setup-diffusion.md` (choix des modèles, réglages, journal) |
+| `system/fr.local.diffusion.plist`, `system/fr.local.llm-mode.plist` | LaunchAgents de la diffusion et de la bascule (`@ROOT@` remplacé par `install.sh`) |
 | `system/fr.local.llm-server.plist` | modèle du LaunchAgent (`@ROOT@` remplacé par `install.sh`) |
 | `system/fr.local.iogpu-wired-limit.plist` | LaunchDaemon de la limite GPU |
 | `tools/bench.py` | vitesse de génération (code et prose) : `PORT=8080 MODEL=qwen3.8-flash-next python3 tools/bench.py essai 3` |
@@ -227,7 +282,7 @@ Il faut un jeton de type « Read », copié dans le presse-papiers.
 | `system/fr.local.whisper-server.plist`, `system/fr.local.llm-https.plist` | LaunchAgents de la voix (`@ROOT@` remplacé par `install.sh`) |
 | `tools-runtime/` | outils de l'interface web : `Dockerfile` (image du conteneur du shell), `setup.sh` (Colima, images, conteneurs), `ui-config.json` (message système par défaut), `mcp.json` (serveur MCP de recherche web), `web/` (serveur MCP `server.py`), `searxng/` (image et réglages SearXNG) |
 
-Ne sont pas versionnés (voir `.gitignore`) : `models/`, `logs/`, `password`, `venv-dspark/`, `python/`, `webui/` (régénéré par `tools/build-webui.py`).
+Ne sont pas versionnés (voir `.gitignore`) : `models/`, `logs/`, `password`, `venv-dspark/`, `python/`, `webui/` (régénéré par `tools/build-webui.py`), `mode`, `setup-diffusion/venv/`, `setup-diffusion/outputs/`, `setup-diffusion/cache/`.
 
 ## 11. Problèmes connus
 
@@ -235,6 +290,11 @@ Ne sont pas versionnés (voir `.gitignore`) : `models/`, `logs/`, `password`, `v
 - **Un très long prompt bloque l'autre utilisateur.** Le serveur lit les prompts l'un après l'autre : deux prompts de 157K envoyés en même temps mettent environ 13 minutes.
 - **Command Line Tools** : l'éditeur de liens refuse le SDK par défaut, `MacOSX27.0.sdk` (`tapi error: malformed file`). Compilez avec `-isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`, ou mettez à jour les Command Line Tools (`softwareupdate --list`).
 - **Python 3.15 Homebrew (OpenSSL 4.0)** : des délais dépassés pendant l'établissement des connexions chiffrées ont été constatés avec `pip` et `hf`. C'est pourquoi mlx-dspark tourne sur un Python 3.12 géré par `uv`.
+- **Vidéo Wan 2.2 détruite par un long prompt négatif** (saturée et bruitée dès la première image). C'est le cas sur MPS avec la liste habituelle, en anglais comme dans la version chinoise officielle, en bf16 comme en float32. La page utilise donc un prompt négatif court (`low quality, blurry, watermark, text, deformed`).
+- **`from_pipe` de diffusers convertit tout en float32 quand on ne lui donne pas de `dtype`.** Partager Wan entre texte et image vers vidéo avec `from_pipe` doublait la mémoire et rendait la vidéo 2,3 fois plus lente. `app.py` construit donc le second pipeline à partir des composants du premier.
+- **MOSS-Image calcule l'embedding du temps en float64, que MPS refuse** (`Cannot convert a MPS Tensor to float64 dtype`). `app.py` charge `pipeline_moss_image.py` en remplaçant au passage ces trois lignes par le même calcul sur le CPU (`MOSS_MPS_PATCH`) ; le fichier du modèle n'est pas modifié.
+- **Le téléchargement de FLUX.2 klein 9B du 01/11 n'a pas ramené `vae/`.** C'est le VAE commun à la famille FLUX.2 (même `config.json`, même taille) : il a été copié depuis `models/flux.2-klein-4b/vae`. Sans lui, la page cache le modèle.
+- **Gradio copie chaque fichier affiché dans son cache**, ce qui n'est pas désactivable ; par défaut dans `/var/folders`, où les copies restaient après suppression. `start.sh` le place dans `setup-diffusion/cache/` (`GRADIO_TEMP_DIR`), que la page vide.
 - **Mot de passe en clair dans la liste des processus pour le profil `27b-dspark`** : mlx-dspark n'accepte la clé qu'en argument, elle est donc visible avec `ps` pour les autres comptes de ce Mac.
 
 ## 12. Historique des modifications
@@ -253,6 +313,8 @@ Chaque modification faite après l'installation, avec l'endroit où elle est rej
 | 25/10/2026 | **Recherche web depuis l'interface web** : outils `web_search` et `web_fetch_page` (serveur MCP `tools-runtime/web/server.py` dans `setup-llm-web`, SearXNG dans `setup-llm-searxng`, Internet sans accès à `~/LLM-fichiers` ni au LAN). Le shell reste hors ligne | `tools-runtime/` (`web/`, `searxng/`, `mcp.json`, `setup.sh`, `ui-config.json`), `start.sh`, `models.conf` (`WEB_CONTAINER`), `install.sh`, `CLIENTS.md` | étape 6 bis, étape 10 (contrôle) |
 | 25/10/2026 | **Voix dans l'interface web** : dictée (bouton micro, `whisper-server` avec `large-v3-turbo`, sur le Mac) et lecture à voix haute des réponses (voix du navigateur, français ou anglais). Accès HTTPS sur le port 8443 (Caddy, certificat auto-signé), le micro étant refusé en HTTP | `voice/`, `system/fr.local.whisper-server.plist`, `system/fr.local.llm-https.plist`, `webui-src/inject.js`, `install.sh`, `status.sh`, `.gitignore`, `CLIENTS.md` | étape 3 (modèle), étape 6 ter, étape 7, étape 10 (contrôle) |
 | 26/10/2026 | **Un dossier par conversation et suppression des fichiers** : chaque conversation de l'interface web a son dossier `/work/<id>`, effacé avec elle ; fichiers dans le volume Docker `setup-llm-fichiers` au lieu de `~/LLM-fichiers`, `/work` non listable pour qu'un utilisateur ne voie pas les fichiers d'un autre ; menu **Fichiers** limité aux conversations du navigateur, avec **Supprimer** | `webui-src/inject.js`, `webui-src/docs.css`, `tools-runtime/Dockerfile`, `tools-runtime/setup.sh`, `tools-runtime/ui-config.json`, `install.sh`, `CLIENTS.md` | étape 6 bis, étape 11 |
+| 01/11/2026 | **Mode diffusion et bascule LLM ↔ diffusion** : page Gradio (FLUX.2 klein 4B pour les images, Wan 2.2 TI2V 5B pour la vidéo) qui remplace le LLM en mémoire ; bascule par `mode.sh`, par l'entrée **Images et vidéo** de l'interface web ou par le bouton de la page de diffusion ; en mode diffusion, le port 8080 répond 503 avec un message clair ; mode gardé au redémarrage | `mode.sh`, `tools/mode-server.py`, `setup-diffusion/`, `system/fr.local.diffusion.plist`, `system/fr.local.llm-mode.plist`, `system/fr.local.llm-server.plist` (`KeepAlive`), `start.sh`, `switch.sh`, `status.sh`, `models.conf`, `voice/Caddyfile`, `webui-src/inject.js`, `tools/build-webui.py`, `install.sh`, `.gitignore`, `CLIENTS.md` | étape 6 quater, étape 7, étape 9 |
+| 01/11/2026 | **Diffusion, modèles et page** : modèles de diffusion déplacés du cache Hugging Face vers `models/` ; liste **Modèle image** (FLUX.2 klein 4B et 9B, encodeurs sans refus, MOSS-Image) limitée aux modèles présents et complets, relue à chaque ouverture ; LoRA pour klein (`models/loras/`, filtrées par modèle, curseur de force, dépendance `peft`) ; suppression depuis la page (sélection par défaut de la dernière image, passage à la suivante, copies du cache effacées) ; cache de Gradio dans `setup-diffusion/cache/` | `setup-diffusion/app.py`, `setup-diffusion/start.sh`, `setup-diffusion/gen_image.py`, `setup-diffusion/gen_video.py`, `setup-diffusion/setup-diffusion.md`, `install.sh` (`--local-dir`, `peft`), `.gitignore`, `CLIENTS.md` | étape 6 quater |
 | 25/10/2026 | **Préparation à la publication** : aucun secret dans les fichiers suivis ni dans l'historique (mot de passe, jeton Hugging Face, clés) ; prénom, nom du Mac et exemple SSH anonymisés ; `SETUP_M5.md` (notes personnelles) retiré du dépôt ; licence MIT ; encadré « Utiliser ce dépôt sur votre machine » | `README.md`, `CLIENTS.md`, `clients/HERMES.md`, `LICENSE`, `.gitignore` | — (documentation) |
 
 **Après une modification d'un guide `.md`**, régénérez la doc de l'interface web : `uv run --no-project --with markdown python tools/build-webui.py`.
