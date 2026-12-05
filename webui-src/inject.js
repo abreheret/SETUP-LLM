@@ -862,7 +862,7 @@
 
   const PROFILES_URL =
     location.protocol === "https:" ? "./setup-llm-profiles" : `http://${location.hostname}:${DIFFUSION_PORT}/profiles`;
-  const ENGINES = { llama: "llama.cpp", dspark: "MLX + DFlash, plus rapide pour une personne seule" };
+  const ENGINES = { llama: "llama.cpp", router: "llama.cpp, Qwen4 et Inkling ensemble, choix par le sélecteur de modèle", dspark: "MLX + DFlash, plus rapide pour une personne seule" };
 
   async function fetchProfiles() {
     const r = await origFetch(PROFILES_URL, { cache: "no-store" });
@@ -964,19 +964,30 @@
     sec.style.cssText = "margin-top:1rem;border:1px solid rgba(127,127,127,.25);border-radius:.6rem;font-size:.95rem";
     sec.innerHTML =
       '<div style="padding:.7rem .9rem"><div style="font-weight:600">Modèles du serveur</div>' +
-      '<div style="opacity:.65;font-size:.85rem">Un seul tient en mémoire : en charger un autre coupe le chat ' +
-      "et les clients de code pour tous les utilisateurs pendant le chargement (30 s à 2 min).</div></div>" +
+      '<div style="opacity:.65;font-size:.85rem">Un seul profil tient en mémoire : en charger un autre coupe le ' +
+      "chat et les clients de code pour tous les utilisateurs pendant le chargement (30 s à 2 min).</div></div>" +
       '<div class="setup-llm-plist"></div>' +
       '<div class="setup-llm-pmsg" style="padding:0 .9rem;opacity:.8;font-size:.85rem;min-height:.5rem"></div>';
     refreshProfiles(sec);
     return sec;
   }
 
+  // Fenetre "Models" (llama.cpp Homebrew 0.7.0) ou menu du selecteur de modele du formulaire
+  // (llama.cpp-new : plus de fenetre Models, champ "Search models...").
   function addProfilesSection() {
-    const search = document.querySelector('[role="dialog"] input[placeholder="Search your models"]');
-    const dialog = search?.closest('[role="dialog"]');
-    if (!dialog || dialog.querySelector("#setup-llm-profiles")) return;
-    dialog.appendChild(makeProfilesSection());
+    const search =
+      document.querySelector('[role="dialog"] input[placeholder="Search your models"]') ||
+      document.querySelector('[role="menu"] input[placeholder="Search models..."]');
+    const box = search?.closest('[role="dialog"], [role="menu"]');
+    if (!box || box.querySelector("#setup-llm-profiles")) return;
+    const sec = makeProfilesSection();
+    if (box.getAttribute("role") === "menu") {
+      sec.style.margin = ".5rem";
+      sec.style.fontSize = ".85rem";
+      // Le menu se ferme ou deplace le focus sur les touches et clics qu'il recoit : la section les garde.
+      for (const ev of ["pointerdown", "keydown"]) sec.addEventListener(ev, (e) => e.stopPropagation());
+    }
+    box.appendChild(sec);
   }
 
   // Page restauree par le bouton Retour (cache du navigateur) : etat perime, on la recharge.
@@ -987,10 +998,13 @@
   // --- Entree de menu ----------------------------------------------------------------------------
 
   // Menu deplie : bouton avec le texte "Settings". Menu replie : icone seule, aria-label="Settings".
+  // llama.cpp-new : raccourci clavier dans un <kbd> du bouton ("Settings ⌘ ,"), ignore ici.
   function findSettings() {
     for (const el of document.querySelectorAll("a, button")) {
       if (el.id.startsWith("setup-llm-") || !el.querySelector("svg")) continue;
-      const text = el.textContent.trim();
+      const copy = el.cloneNode(true);
+      for (const k of copy.querySelectorAll("kbd")) k.remove();
+      const text = copy.textContent.trim();
       if (text === "Settings" || (text === "" && el.getAttribute("aria-label") === "Settings")) return el;
     }
     return null;
@@ -1063,6 +1077,7 @@
       if (clone !== link) clone.id = entry.id + "-wrap";
       link.id = entry.id;
       for (const attr of ["data-active", "aria-current", "href"]) link.removeAttribute(attr);
+      for (const k of clone.querySelectorAll("kbd")) k.remove();
       const svg = link.querySelector("svg");
       if (svg) {
         const cls = svg.getAttribute("class");
