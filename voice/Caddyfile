@@ -3,6 +3,7 @@
 # - /whisper/* : transcription (whisper-server sur 127.0.0.1:8178), avec le mot de passe partage ;
 # - /setup-llm-mode : bascule vers la diffusion depuis l'interface web du LLM (tools/mode-server.py,
 #   qui occupe le port 7860 en mode LLM ; il verifie lui-meme le mot de passe) ;
+# - /setup-llm-profiles : liste et changement du modele LLM (meme service, GET/POST /profiles) ;
 # - le reste : llama-server (127.0.0.1:8080), qui verifie lui-meme le mot de passe. En mode diffusion,
 #   c'est tools/mode-server.py qui repond sur ce port (page d'attente, /mode).
 # Lance par voice/https.sh, qui fournit LLM_PASSWORD et LLM_TLS_DIR (certificat auto-signe).
@@ -32,6 +33,10 @@
 	}
 	handle /setup-llm-mode {
 		rewrite * /mode
+		reverse_proxy 127.0.0.1:7860
+	}
+	handle /setup-llm-profiles {
+		rewrite * /profiles
 		reverse_proxy 127.0.0.1:7860
 	}
 	handle {

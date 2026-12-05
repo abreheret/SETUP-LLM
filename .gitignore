@@ -18,3 +18,7 @@ mode
 setup-diffusion/venv/
 setup-diffusion/outputs/
 setup-diffusion/cache/
+# llama.cpp compile a part pour Qwen4 et Inkling, et sa copie de l interface web.
+llama.cpp-new/
+webui-new/
+webui-new.tmp/

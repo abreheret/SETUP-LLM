@@ -18,6 +18,8 @@
 // Entree "Images et video" : bascule le Mac en mode diffusion (mode.sh, tools/mode-server.py), puis
 // redirige vers la page de generation (port 7860). En mode diffusion, l'interface mise en cache par le
 // service worker (localhost, HTTPS) s'afficherait sans serveur : un ecran explique la situation.
+// Fenetre "Models" : section "Modeles du serveur" avec les profils de models.conf et un bouton
+// "Charger" (switch.sh, via tools/mode-server.py).
 (function () {
   const DATA = window.__SETUP_LLM_DOCS;
   const ROOT_ID = "setup-llm-docs";
@@ -452,11 +454,28 @@
     box.style.top = Math.max(8, r.top - box.offsetHeight - 10) + "px";
   }
 
+  // Champ de saisie du chat : <textarea> (llama.cpp Homebrew 0.7.0) ou editeur CodeMirror
+  // (div.cm-content editable, llama.cpp-new des profils qwen4, inkling et duo).
+  function promptField() {
+    return document.querySelector("form textarea") || document.querySelector('form .cm-content[contenteditable="true"]');
+  }
+
   // Valeur du champ de saisie : passe par le setter natif puis un evenement input, pour que
-  // l'interface (Svelte) prenne le texte en compte.
+  // l'interface (Svelte) prenne le texte en compte. CodeMirror : transaction sur l'EditorView, atteint
+  // par la propriete cmTile (ou cmView, versions plus anciennes) de div.cm-content ; une insertion dans
+  // le DOM (execCommand) atterrit dans le texte indicatif et n'est pas vue par l'editeur.
   function insertPrompt(text) {
-    const ta = document.querySelector("form textarea");
+    const ta = promptField();
     if (!ta || !text) return;
+    if (ta.tagName !== "TEXTAREA") {
+      const view = ta.cmTile?.view || ta.cmView?.view;
+      if (!view) return;
+      const doc = view.state.doc.toString();
+      const insert = doc && !/\s$/.test(doc) ? " " + text : text;
+      view.dispatch({ changes: { from: doc.length, insert }, selection: { anchor: doc.length + insert.length } });
+      view.focus();
+      return;
+    }
     const current = ta.value;
     const value = current && !/\s$/.test(current) ? current + " " + text : current + text;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, value);
@@ -574,7 +593,7 @@
   }
 
   function addMicButton() {
-    const form = document.querySelector("form textarea")?.closest("form");
+    const form = promptField()?.closest("form");
     if (!form || form.querySelector(".setup-llm-mic")) return;
     const submit = form.querySelector('button[type="submit"]');
     if (!submit) return;
@@ -836,6 +855,135 @@
     });
   }
 
+  // --- Modeles du serveur ------------------------------------------------------------------------
+  // La fenetre "Models" de l'interface ne montre que le modele charge : on y ajoute les profils de
+  // models.conf (GET /profiles de tools/mode-server.py, port 7860 ou /setup-llm-profiles en HTTPS)
+  // avec un bouton "Charger" (POST /profiles, qui lance switch.sh).
+
+  const PROFILES_URL =
+    location.protocol === "https:" ? "./setup-llm-profiles" : `http://${location.hostname}:${DIFFUSION_PORT}/profiles`;
+  const ENGINES = { llama: "llama.cpp", dspark: "MLX + DFlash, plus rapide pour une personne seule" };
+
+  async function fetchProfiles() {
+    const r = await origFetch(PROFILES_URL, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+
+  function renderProfiles(sec, st) {
+    const list = sec.querySelector(".setup-llm-plist");
+    list.textContent = "";
+    for (const p of st.profiles) {
+      const row = document.createElement("div");
+      row.style.cssText =
+        "display:flex;gap:.75rem;align-items:center;justify-content:space-between;padding:.6rem .9rem;" +
+        "border-top:1px solid rgba(127,127,127,.2)";
+      const info = document.createElement("div");
+      const name = document.createElement("div");
+      name.style.fontWeight = "500";
+      name.textContent = p.alias;
+      const detail = document.createElement("div");
+      detail.style.cssText = "opacity:.65;font-size:.85rem";
+      detail.textContent = `profil ${p.name} · ${ENGINES[p.engine] || p.engine}`;
+      info.append(name, detail);
+      const side = document.createElement("div");
+      side.style.cssText = "flex-shrink:0;font-size:.85rem";
+      if (st.active === p.name) {
+        side.style.opacity = ".65";
+        side.textContent = st.ready ? "chargé" : st.switching ? "chargement…" : "ne répond pas";
+      } else if (!p.available) {
+        side.style.opacity = ".65";
+        side.textContent = "fichiers absents";
+      } else {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = "Charger";
+        b.disabled = !!st.switching;
+        b.style.cssText =
+          "padding:.3rem .8rem;border-radius:.4rem;border:1px solid rgba(127,127,127,.4);background:transparent;" +
+          "color:inherit;cursor:pointer";
+        b.addEventListener("click", () => loadProfile(sec, p, b));
+        side.append(b);
+      }
+      row.append(info, side);
+      list.append(row);
+    }
+  }
+
+  async function refreshProfiles(sec) {
+    const msg = sec.querySelector(".setup-llm-pmsg");
+    try {
+      renderProfiles(sec, await fetchProfiles());
+    } catch (e) {
+      msg.textContent = "Liste des modèles indisponible (" + e.message + "). Sur le Mac : switch.sh <profil>.";
+    }
+  }
+
+  async function loadProfile(sec, p, b) {
+    const msg = sec.querySelector(".setup-llm-pmsg");
+    // Second clic pour confirmer : le changement coupe le LLM pour tous les utilisateurs.
+    if (!b.dataset.armed) {
+      b.dataset.armed = "1";
+      b.textContent = "Confirmer : recharger le LLM";
+      b.style.borderColor = b.style.color = "#ef4444";
+      return;
+    }
+    b.disabled = true;
+    const headers = { "Content-Type": "application/json" };
+    if (apiKey()) headers.Authorization = "Bearer " + apiKey();
+    try {
+      const r = await origFetch(PROFILES_URL, { method: "POST", headers, body: JSON.stringify({ profile: p.name }) });
+      if (r.status === 401) throw new Error("clé API absente ou invalide : saisissez-la dans Settings");
+      if (!r.ok && r.status !== 409) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
+    } catch (e) {
+      msg.textContent = "Changement impossible : " + e.message + ". Sur le Mac : switch.sh " + p.name + ".";
+      b.disabled = false;
+      return;
+    }
+    const t0 = Date.now();
+    let st = null;
+    while (Date.now() - t0 < 600000) {
+      await new Promise((res) => setTimeout(res, 2000));
+      msg.textContent = `Chargement de ${p.alias}… (${Math.round((Date.now() - t0) / 1000)} s)`;
+      try {
+        st = await fetchProfiles();
+        renderProfiles(sec, st);
+        if (!st.switching) break;
+      } catch {}
+    }
+    if (!st?.ready) {
+      msg.textContent = "Le modèle ne répond pas : voir logs/llm-server.log sur le Mac.";
+      return;
+    }
+    location.reload();
+  }
+
+  function makeProfilesSection() {
+    const sec = document.createElement("section");
+    sec.id = "setup-llm-profiles";
+    sec.style.cssText = "margin-top:1rem;border:1px solid rgba(127,127,127,.25);border-radius:.6rem;font-size:.95rem";
+    sec.innerHTML =
+      '<div style="padding:.7rem .9rem"><div style="font-weight:600">Modèles du serveur</div>' +
+      '<div style="opacity:.65;font-size:.85rem">Un seul tient en mémoire : en charger un autre coupe le chat ' +
+      "et les clients de code pour tous les utilisateurs pendant le chargement (30 s à 2 min).</div></div>" +
+      '<div class="setup-llm-plist"></div>' +
+      '<div class="setup-llm-pmsg" style="padding:0 .9rem;opacity:.8;font-size:.85rem;min-height:.5rem"></div>';
+    refreshProfiles(sec);
+    return sec;
+  }
+
+  function addProfilesSection() {
+    const search = document.querySelector('[role="dialog"] input[placeholder="Search your models"]');
+    const dialog = search?.closest('[role="dialog"]');
+    if (!dialog || dialog.querySelector("#setup-llm-profiles")) return;
+    dialog.appendChild(makeProfilesSection());
+  }
+
+  // Page restauree par le bouton Retour (cache du navigateur) : etat perime, on la recharge.
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+  });
+
   // --- Entree de menu ----------------------------------------------------------------------------
 
   // Menu deplie : bouton avec le texte "Settings". Menu replie : icone seule, aria-label="Settings".
@@ -938,6 +1086,7 @@
     addDownloadButtons();
     addMicButton();
     addSpeakButtons();
+    addProfilesSection();
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   addLink();
   addDownloadButtons();

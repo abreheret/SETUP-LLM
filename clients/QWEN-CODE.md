@@ -81,6 +81,8 @@ case $NIVEAU in
   high)   EFFORT=high;   BUDGET=8192 ;;
   *)      EFFORT=xhigh;  BUDGET=24576 ;;
 esac
+# Qwen4 refuse reasoning_effort "medium" (niveaux acceptes : low, high, xhigh).
+EFFORT_Q4=$EFFORT; [ "$EFFORT" = medium ] && EFFORT_Q4=low
 mkdir -p ~/.qwen
 [ -f ~/.qwen/settings.json ] && cp ~/.qwen/settings.json ~/.qwen/settings.json.bak
 cat > ~/.qwen/settings.json <<EOF
@@ -110,11 +112,35 @@ cat > ~/.qwen/settings.json <<EOF
           "samplingParams": { "temperature": 1.0, "top_p": 0.95, "max_tokens": 32768 },
           "extra_body": { "reasoning_effort": "${EFFORT}", "thinking_budget_tokens": ${BUDGET} }
         }
+      },
+      {
+        "id": "qwen4-35b-a3b",
+        "name": "Qwen4 35B-A3B (Mac M5, 1M)",
+        "baseUrl": "http://${MAC_IP}:8080/v1",
+        "envKey": "MAC_LLM_PASSWORD",
+        "generationConfig": {
+          "timeout": 600000,
+          "contextWindowSize": 1048576,
+          "samplingParams": { "temperature": 1.0, "top_p": 0.95, "max_tokens": 32768 },
+          "extra_body": { "reasoning_effort": "${EFFORT_Q4}", "thinking_budget_tokens": ${BUDGET} }
+        }
+      },
+      {
+        "id": "inkling-2-mini",
+        "name": "Inkling 2 Mini (Mac M5, 1M)",
+        "baseUrl": "http://${MAC_IP}:8080/v1",
+        "envKey": "MAC_LLM_PASSWORD",
+        "generationConfig": {
+          "timeout": 600000,
+          "contextWindowSize": 1048576,
+          "samplingParams": { "temperature": 1.0, "top_p": 0.95, "max_tokens": 32768 },
+          "extra_body": { "reasoning_effort": "${EFFORT}", "thinking_budget_tokens": ${BUDGET} }
+        }
       }
     ]
   },
   "security": { "auth": { "selectedType": "openai" } },
-  "model": { "name": "qwen3.8-flash-next" },
+  "model": { "name": "qwen4-35b-a3b" },
   "privacy": { "usageStatisticsEnabled": false },
   "telemetry": { "enabled": false }
 }
@@ -129,20 +155,28 @@ $Effort, $Budget = switch ($Niveau) { "medium" { "medium", 2048 } "high" { "high
 $Dir = "$env:USERPROFILE\.qwen"
 New-Item -ItemType Directory -Force $Dir | Out-Null
 if (Test-Path "$Dir\settings.json") { Copy-Item "$Dir\settings.json" "$Dir\settings.json.bak" }
-$Models = foreach ($m in @(@("qwen3.8-flash-next", "Qwen3.8 Flash Next (Mac M5)"), @("qwen3.8-27b", "Qwen3.8 27B (Mac M5)"))) {
+# id, nom, contexte, reasoning_effort (Qwen4 refuse "medium" : low a la place)
+$EffortQ4 = if ($Effort -eq "medium") { "low" } else { $Effort }
+$List = @(
+  @("qwen3.8-flash-next", "Qwen3.8 Flash Next (Mac M5)", 262144, $Effort),
+  @("qwen3.8-27b", "Qwen3.8 27B (Mac M5)", 262144, $Effort),
+  @("qwen4-35b-a3b", "Qwen4 35B-A3B (Mac M5, 1M)", 1048576, $EffortQ4),
+  @("inkling-2-mini", "Inkling 2 Mini (Mac M5, 1M)", 1048576, $Effort)
+)
+$Models = foreach ($m in $List) {
   [ordered]@{
     id = $m[0]; name = $m[1]; baseUrl = "http://${MacIp}:8080/v1"; envKey = "MAC_LLM_PASSWORD"
     generationConfig = [ordered]@{
-      timeout = 600000; contextWindowSize = 262144
+      timeout = 600000; contextWindowSize = $m[2]
       samplingParams = [ordered]@{ temperature = 1.0; top_p = 0.95; max_tokens = 32768 }
-      extra_body = [ordered]@{ reasoning_effort = $Effort; thinking_budget_tokens = $Budget }
+      extra_body = [ordered]@{ reasoning_effort = $m[3]; thinking_budget_tokens = $Budget }
     }
   }
 }
 $Settings = [ordered]@{
   modelProviders = @{ openai = @($Models) }
   security = @{ auth = @{ selectedType = "openai" } }
-  model = @{ name = "qwen3.8-flash-next" }
+  model = @{ name = "qwen4-35b-a3b" }
   privacy = @{ usageStatisticsEnabled = $false }
   telemetry = @{ enabled = $false }
 }
@@ -199,8 +233,8 @@ cd ~/mon-projet
 qwen
 ```
 
-- **Le modèle** : Flash-Next est choisi par défaut. Pour changer, tapez **`/model`**, puis choisissez **Qwen3.8 Flash Next (Mac M5)** (principal) ou **Qwen3.8 27B (Mac M5)** (secours).
-- **Un seul modèle est chargé à la fois sur le Mac** : si vous choisissez l'autre, vous aurez une erreur.
+- **Le modèle** : Qwen4 est choisi par défaut. Pour changer, tapez **`/model`**, puis choisissez **Qwen4 35B-A3B (Mac M5, 1M)** ou **Inkling 2 Mini (Mac M5, 1M)** : les deux sont chargés ensemble sur le Mac, le changement est immédiat. Qwen4 est le plus rapide (environ 117 tok/s en code) ; Inkling est plus lent (environ 18 tok/s).
+- **Qwen3.8 Flash Next** et **Qwen3.8 27B** ne répondent que si l'administrateur a chargé leur profil sur le Mac ; sinon `/model` vers eux donne une erreur `model not found`.
 
 Premier prompt de test :
 ```
@@ -243,7 +277,7 @@ qwen "Réponds juste : prêt"
 |---|---|
 | Écran de connexion au démarrage | `security.auth.selectedType` absent ou faux dans `settings.json` ; voir 3.5 |
 | `401` / `Invalid API Key` | `MAC_LLM_PASSWORD` est vide dans ce terminal (`echo $MAC_LLM_PASSWORD`) ou mal orthographiée dans `envKey` |
-| `model not found` | l'autre modèle est chargé sur le Mac ; changez avec `/model` |
+| `model not found` | ce modèle n'est pas chargé sur le Mac (par défaut : Qwen4 et Inkling seulement) ; changez avec `/model` |
 | Erreur 500 `Unexpected reasoning effort` | `reasoning_effort` a une valeur refusée par le modèle (`max`…) ; relancez la commande de la section 3.2 |
 | Requête interrompue après un long moment | augmentez `generationConfig.timeout` ; un autre utilisateur occupe peut-être le serveur |
 | `settings.json` ignoré | erreur de syntaxe JSON ; vérifiez avec `python3 -m json.tool ~/.qwen/settings.json` |

@@ -12,9 +12,16 @@ puis repris des que l'ancien moteur l'a rendu.
 API, sur ces memes ports :
 - GET /mode : {"mode": "llm"|"diffusion", "switching": bool}, sans mot de passe ;
 - POST /mode {"mode": "llm"|"diffusion"} avec "Authorization: Bearer <mot de passe du LLM>" : lance
-  mode.sh en arriere-plan et repond 202 (409 si une bascule est deja en cours).
-L'interface web du LLM appelle http://<hote>:7860/mode (CORS autorise), ou /mode sur le port HTTPS
-8443 (Caddy) ; la page de diffusion appelle http://127.0.0.1:8080/mode.
+  mode.sh en arriere-plan et repond 202 (409 si une bascule est deja en cours) ;
+- GET /profiles : profils LLM de models.conf ({"active", "ready", "switching", "mode", "profiles":
+  [{"name", "engine", "alias", "available"}]}), sans mot de passe ; "ready" : /health du port 8080
+  a "ok" ;
+- POST /profiles {"profile": "<nom>"} avec le mot de passe : lance switch.sh <nom> en arriere-plan
+  (202 ; 409 si une bascule est en cours). En mode diffusion, switch.sh ramene le LLM avec ce profil.
+L'interface web du LLM appelle http://<hote>:7860/mode et /profiles (CORS autorise), ou
+/setup-llm-mode et /setup-llm-profiles sur le port HTTPS 8443 (Caddy) ; la page de diffusion appelle
+http://127.0.0.1:8080/mode. Les pages d'attente listent aussi les profils (page du port 7860 en mode
+LLM, du port 8080 en mode diffusion).
 Toutes les reponses portent l'en-tete X-Setup-Llm-Mode, qui permet a mode.sh et aux pages de savoir
 qu'elles ne parlent pas encore au moteur.
 Python standard uniquement (/usr/bin/python3).
@@ -25,6 +32,7 @@ import os
 import subprocess
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -33,8 +41,14 @@ MODE_FILE = ROOT / "mode"
 LOCK = ROOT / "logs" / "mode.lock"
 PASSWORD_FILE = ROOT / "password"
 LOG = ROOT / "logs" / "mode.log"
+CONF = ROOT / "models.conf"
 LLM_PORT = 8080
 DIFFUSION_PORT = 7860
+# Lit models.conf (fichier zsh) : une ligne par profil, puis le profil par defaut.
+PROFILES_SCRIPT = (
+    'source "$1"; for p in $PROFILES; do profile_$p; '
+    'print -r -- "$p\t$ENGINE\t$ALIAS\t$MODEL\t$DSPARK_BIN"; done; print -r -- "@default\t$DEFAULT_PROFILE"'
+)
 
 
 def current_mode():
@@ -48,18 +62,52 @@ def switching():
     return LOCK.is_dir()
 
 
-def start_switch(target):
-    """Lance mode.sh <target> dans sa propre session : il survit a l'arret de ce service."""
+def run_script(name, arg):
+    """Lance mode.sh ou switch.sh dans sa propre session : il survit a l'arret de ce service."""
     LOG.parent.mkdir(exist_ok=True)
     with open(LOG, "a") as log:
-        subprocess.Popen([str(ROOT / "mode.sh"), target], stdout=log, stderr=subprocess.STDOUT,
+        subprocess.Popen([str(ROOT / name), arg], stdout=log, stderr=subprocess.STDOUT,
                          stdin=subprocess.DEVNULL, start_new_session=True, cwd=ROOT)
-    # mode.sh cree le verrou et ecrit le fichier mode dans la seconde : on l'attend pour que
-    # GET /mode et la page refletent tout de suite la bascule.
+    # Le script cree le verrou dans la seconde : on l'attend pour que GET /mode, GET /profiles et
+    # la page refletent tout de suite la bascule.
     for _ in range(20):
-        if switching() or current_mode() == target:
+        if switching():
             break
         time.sleep(0.1)
+
+
+def start_switch(target):
+    run_script("mode.sh", target)
+
+
+def profiles():
+    """Profils de models.conf ; "available" : fichiers du modele (et mlx-dspark) presents."""
+    try:
+        out = subprocess.run(["/bin/zsh", "-c", PROFILES_SCRIPT, "zsh", str(CONF)], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return [], None
+    items, default = [], None
+    for line in out.splitlines():
+        cols = line.split("\t")
+        if cols[0] == "@default" and len(cols) == 2:
+            default = cols[1]
+        elif len(cols) == 5:
+            name, engine, alias, model, dspark = cols
+            ok = Path(model).exists() and (engine != "dspark" or Path(dspark).exists())
+            items.append({"name": name, "engine": engine, "alias": alias, "available": ok})
+    return items, default
+
+
+def llm_ready():
+    """Moteur LLM charge : /health du port 8080 a "ok" (llama-server et mlx-dspark)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{LLM_PORT}/health", timeout=2) as r:
+            if r.headers.get("X-Setup-Llm-Mode"):
+                return False
+            return json.loads(r.read(100000)).get("status") == "ok"
+    except (OSError, ValueError):
+        return False
 
 
 PAGE = """<!doctype html>
@@ -130,6 +178,97 @@ state().then(s => {{ if (s && s.switching) {{ go.disabled = true; msg.textConten
 </script></body></html>
 """
 
+# Liste des profils LLM, ajoutee aux deux pages (variables saved, pw et waitEngine de PAGE).
+PROFILES_HTML = """<section id="profiles" hidden>
+<h2 style="font-size:1rem;margin:1.25rem 0 .25rem">Modèles du LLM</h2>
+<p class="muted" style="margin-top:0">Un seul tient en mémoire : en charger un autre coupe le chat et les
+clients de code pour tous pendant le chargement (30 s à 2 min).</p>
+<ul id="plist" style="list-style:none;padding:0;margin:.5rem 0"></ul>
+<p id="pmsg" class="muted"></p>
+</section>
+"""
+
+PROFILES_JS = """
+const pbox = document.getElementById("profiles"), plist = document.getElementById("plist"),
+  pmsg = document.getElementById("pmsg");
+const ENGINES = { llama: "llama.cpp", router: "llama.cpp, Qwen4 et Inkling ensemble, choix par /model", dspark: "MLX + DFlash, plus rapide pour une personne seule" };
+async function profiles() {
+  try { return await (await fetch("/profiles", { cache: "no-store" })).json(); } catch (e) { return null; }
+}
+function renderProfiles(st) {
+  if (!st || !st.profiles || !st.profiles.length) return;
+  pbox.hidden = false;
+  plist.textContent = "";
+  for (const p of st.profiles) {
+    const li = document.createElement("li");
+    li.style.cssText = "display:flex;gap:.75rem;align-items:center;justify-content:space-between;" +
+      "padding:.5rem 0;border-top:1px solid var(--border)";
+    const info = document.createElement("div");
+    const name = document.createElement("b");
+    name.textContent = p.name;
+    const detail = document.createElement("div");
+    detail.className = "muted";
+    detail.textContent = p.alias + " · " + (ENGINES[p.engine] || p.engine);
+    info.append(name, detail);
+    const side = document.createElement("div");
+    side.style.flexShrink = "0";
+    const current = st.active === p.name;
+    if (current && st.mode === "llm") {
+      side.className = "muted";
+      side.textContent = st.ready ? "actif" : (st.switching ? "chargement…" : "ne répond pas");
+    } else if (!p.available) {
+      side.className = "muted";
+      side.textContent = "fichiers absents";
+    } else {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Charger";
+      b.disabled = !!st.switching;
+      b.addEventListener("click", () => loadProfile(p.name, b));
+      side.append(b);
+    }
+    li.append(info, side);
+    plist.append(li);
+  }
+}
+async function loadProfile(name, b) {
+  // Second clic pour confirmer : le changement coupe le LLM pour tous les utilisateurs.
+  if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Confirmer"; return; }
+  const key = saved || pw.value;
+  if (!key) { pmsg.textContent = "Saisissez le mot de passe ci-dessus."; pw.style.display = ""; pw.focus(); return; }
+  b.disabled = true;
+  pmsg.textContent = "Changement demandé…";
+  let r;
+  try {
+    r = await fetch("/profiles", { method: "POST", headers: { "Content-Type": "application/json",
+      Authorization: "Bearer " + key }, body: JSON.stringify({ profile: name }) });
+  } catch (e) {
+    // En mode diffusion, cette page s'arrete des que le LLM revient : la requete peut etre coupee.
+    if (ON_LLM_PORT) return waitEngine();
+    pmsg.textContent = "Erreur : " + e.message; b.disabled = false; return;
+  }
+  if (r.status === 401) { pmsg.textContent = "Mot de passe incorrect."; pw.style.display = ""; saved = ""; b.disabled = false; return; }
+  if (!r.ok && r.status !== 409) {
+    let err = "Erreur " + r.status;
+    try { err = (await r.json()).error || err; } catch (e) {}
+    pmsg.textContent = err; b.disabled = false; return;
+  }
+  if (ON_LLM_PORT) return waitEngine();
+  const t0 = Date.now();
+  for (;;) {
+    await new Promise(res => setTimeout(res, 2000));
+    const st = await profiles();
+    if (st) renderProfiles(st);
+    if (st && !st.switching) {
+      pmsg.textContent = st.ready ? "Profil " + st.active + " chargé." : "Le modèle ne répond pas : voir logs/ sur le Mac.";
+      return;
+    }
+    pmsg.textContent = "Chargement de " + name + "… (" + Math.round((Date.now() - t0) / 1000) + " s)";
+  }
+}
+profiles().then(renderProfiles);
+"""
+
 PAGES = {
     # Port LLM occupe en mode diffusion.
     LLM_PORT: dict(
@@ -155,7 +294,10 @@ PAGES = {
 def render(port):
     page = dict(PAGES[port])
     page["text"] = page["text"].format(dport=DIFFUSION_PORT)
-    html = PAGE.format(**page)
+    html = PAGE.format(**page).replace("</main>", PROFILES_HTML + "</main>", 1)
+    # ON_LLM_PORT : page du port 8080 (mode diffusion), aussi servie par Caddy sur 8443.
+    js = f"const ON_LLM_PORT = {'true' if port == LLM_PORT else 'false'};" + PROFILES_JS
+    html = html.replace("</script>", js + "</script>", 1)
     if port == LLM_PORT:
         html = html.replace("</script>", 'document.getElementById("diff").href = location.protocol + "//" + '
                             f'location.hostname + ":{DIFFUSION_PORT}/";</script>', 1)
@@ -199,14 +341,22 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/mode":
             return self.send(200, self.state())
+        if path == "/profiles":
+            return self.send(200, self.profiles_state())
         if "text/html" in self.headers.get("Accept", "") and not path.startswith("/v1"):
             return self.send(200, render(self.server.server_port), "text/html; charset=utf-8")
         self.unavailable()
 
     do_HEAD = do_GET
 
+    def profiles_state(self):
+        items, default = profiles()
+        return {**self.state(), "active": default, "ready": current_mode() == "llm" and llm_ready(),
+                "profiles": items}
+
     def do_POST(self):
-        if self.path.split("?")[0] != "/mode":
+        path = self.path.split("?")[0]
+        if path not in ("/mode", "/profiles"):
             return self.unavailable()
         try:
             password = PASSWORD_FILE.read_text().strip()
@@ -217,9 +367,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(401, {"error": "mot de passe absent ou invalide"})
         try:
             length = min(int(self.headers.get("Content-Length") or 0), 10000)
-            target = json.loads(self.rfile.read(length) or b"{}").get("mode")
+            body = json.loads(self.rfile.read(length) or b"{}")
+            target = body.get("profile" if path == "/profiles" else "mode")
         except (ValueError, AttributeError):
             target = None
+        if path == "/profiles":
+            return self.switch_profile(target)
         if target not in ("llm", "diffusion"):
             return self.send(400, {"error": 'mode attendu : "llm" ou "diffusion"'})
         if switching():
@@ -228,6 +381,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, self.state())
         start_switch(target)
         self.send(202, self.state())
+
+    def switch_profile(self, name):
+        state = self.profiles_state()
+        found = next((p for p in state["profiles"] if p["name"] == name), None)
+        if not found:
+            return self.send(400, {"error": "profil inconnu", "profiles": [p["name"] for p in state["profiles"]]})
+        if not found["available"]:
+            return self.send(400, {"error": f"fichiers du profil {name} absents (voir README.md)"})
+        if state["switching"]:
+            return self.send(409, {**state, "error": "bascule deja en cours"})
+        if state["active"] == name and state["ready"]:
+            return self.send(200, state)
+        run_script("switch.sh", name)
+        self.send(202, self.profiles_state())
 
     def unavailable(self):
         mode = current_mode()

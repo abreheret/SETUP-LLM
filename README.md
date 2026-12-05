@@ -6,7 +6,7 @@ Installation faite les 19 et 20 octobre 2026, en suivant `SETUP_LLM_SERVER.md`. 
 
 > **Utiliser ce dépôt sur votre machine.** Ce dépôt documente une installation réelle : les mesures, les IP (`192.168.1.92`) et les chemins (`/Users/amaury/DEV/SETUP-LLM`) sont ceux de ce Mac. Pour l'adapter :
 > - **Mac Apple Silicon avec beaucoup de mémoire** : les profils de `models.conf` visent 128 Go. Avec moins, prenez le profil `27b` ou une quantization plus petite, et baissez le contexte (`CTX_ARGS`) et la limite GPU (`GPU_WIRED_LIMIT_MB` dans `install.sh`).
-> - **Dossier** : clonez où vous voulez, puis lancez `./install.sh`. Il remplace `/Users/amaury/DEV/SETUP-LLM` par votre dossier dans les scripts (`start.sh`, `switch.sh`, `status.sh`, `set-password.sh`, `models.conf`, `tools/*.py`).
+> - **Dossier** : clonez où vous voulez, puis lancez `./install.sh`. Il remplace `/Users/amaury/DEV/SETUP-LLM` par votre dossier dans les scripts (`start.sh`, `switch.sh`, `status.sh`, `set-password.sh`, `models.conf`, `models-1m.ini`, `tools/*.py`).
 > - **Mot de passe** : `install.sh` en génère un (fichier `password`, jamais versionné).
 > - **Guides clients** : remplacez `192.168.1.92` par l'IP de votre Mac (`ipconfig getifaddr en0`) avant de les distribuer.
 > - **Licence** : MIT (fichier `LICENSE`).
@@ -16,6 +16,7 @@ Installation faite les 19 et 20 octobre 2026, en suivant `SETUP_LLM_SERVER.md`. 
 | Élément | Détail |
 |---|---|
 | Moteur principal | `llama-server` (llama.cpp **0.7.0**, Homebrew, build 11669), API OpenAI `/v1/chat/completions`, aussi `/v1/responses` et `/v1/messages` |
+| Moteur des profils 1M | `llama-server` **1.1.1-dev** (llama.cpp tag `b12999`, commit 66f43d5), compilé dans `llama.cpp-new/` : Qwen4 et Inkling demandent une version plus récente que Homebrew. Profils `qwen4`, `inkling` et `duo` seulement ; les autres gardent le llama.cpp Homebrew |
 | Moteur secondaire | **mlx-dspark 0.20.3** (MLX 0.32.4), dans `venv-dspark/` sur un Python 3.12 géré par `uv` (`python/`) |
 | Outils Homebrew | `llama.cpp`, `hf` 2.2.0 (client Hugging Face), `uv` 0.13.2 |
 | Service | LaunchAgent `fr.local.llm-server` : démarre à l'ouverture de session et redémarre après un plantage |
@@ -24,11 +25,14 @@ Installation faite les 19 et 20 octobre 2026, en suivant `SETUP_LLM_SERVER.md`. 
 | Voix de l'interface web | **whisper.cpp** 1.9.5 (`whisper-server`, modèle `large-v3-turbo`, LaunchAgent `fr.local.whisper-server`) pour la dictée ; **Caddy** 2.11.7 (LaunchAgent `fr.local.llm-https`) pour l'accès HTTPS sur le port 8443, exigé par les navigateurs pour le micro |
 | Diffusion (images et vidéo) | page **Gradio** 6.31 sur le port 7860 (`setup-diffusion/app.py`, diffusers 0.42.1, PyTorch 2.15 sur MPS, venv `setup-diffusion/venv`) : **FLUX.2 klein 4B** pour les images, **Wan 2.2 TI2V 5B** pour la vidéo (installés par `install.sh`), autres modèles d'image et LoRA en option ; LaunchAgents `fr.local.diffusion` et `fr.local.llm-mode` (bascule) |
 
-**Modèles** (dans `models/`, un seul chargé à la fois) :
+**Modèles** (dans `models/`, un seul profil chargé à la fois ; le profil `duo` charge deux modèles) :
 
 | Profil | Modèle exposé (`model`) | Fichiers | Usage |
 |---|---|---|---|
-| `flash` (par défaut) | `qwen3.8-flash-next` | Qwen3.8-Flash-Next **UD-Q4_K_XL** (103,7 Gio, 4 fichiers) + tête MTP Q8_0 autonome + vision (`mmproj-F16.gguf`, 0,9 Go) | modèle principal : MoE 125B, environ 6B actifs, plus 51B d'embedding n-gram |
+| `duo` (par défaut) | `qwen4-35b-a3b` et `inkling-2-mini` | les deux modèles ci-dessous, chargés ensemble (llama.cpp-new en mode routeur, `models-1m.ini`) | le client choisit par le nom du modèle (`/model` de Qwen Code) sans rechargement ; 1 utilisateur par modèle, 1M de contexte chacun |
+| `qwen4` | `qwen4-35b-a3b` | Qwen4-35B-A3B **UD-Q4_K_XL** (Unsloth, 2 fichiers : 24,7 Go + 11,5 Go d'embedding n-gram gardé sur le SSD) + vision (`mmproj-F16.gguf`, 0,9 Go) ; tête MTP intégrée au GGUF | MoE 35B, environ 3B actifs, 1M de contexte natif ; 2 utilisateurs à 1M |
+| `inkling` | `inkling-2-mini` | Inkling 2 Mini **IQ4_NL** (ggml-org, 17,6 Go) + vision (`mmproj-…-BF16.gguf`, 0,6 Go) | Thinking Machines, MoE 26,4B à couches bouclées (environ 5,4B calculés par token), 1M de contexte natif ; 2 utilisateurs à 1M |
+| `flash` | `qwen3.8-flash-next` | Qwen3.8-Flash-Next **UD-Q4_K_XL** (103,7 Gio, 4 fichiers) + tête MTP Q8_0 autonome + vision (`mmproj-F16.gguf`, 0,9 Go) | modèle principal : MoE 125B, environ 6B actifs, plus 51B d'embedding n-gram |
 | `27b` | `qwen3.8-27b` | Qwen3.8-27B **Q8_0** GGUF (29 Go) | secours, sous llama.cpp, 2 utilisateurs en parallèle |
 | `27b-dspark` | `qwen3.8-27b` | Qwen3.8-27B MLX 8 bits + drafter DFlash 2 | secours rapide pour 1 utilisateur (requêtes traitées l'une après l'autre) |
 
@@ -60,11 +64,11 @@ Le service démarre tout seul à l'ouverture de session.
 | Action | Commande |
 |---|---|
 | État, modèle chargé, IP, mémoire | `./status.sh` |
-| Changer de modèle | `./switch.sh flash`, `./switch.sh 27b` ou `./switch.sh 27b-dspark` (10 à 30 s de rechargement) |
+| Changer de modèle | `./switch.sh duo`, `./switch.sh qwen4`, `./switch.sh inkling`, `./switch.sh flash`, `./switch.sh 27b` ou `./switch.sh 27b-dspark` (attend le chargement, 30 s à 2 min), ou section **Modèles du serveur** de la fenêtre **Models** de l'interface web, ou page `:7860` en mode LLM |
 | Redémarrer | `launchctl kickstart -k gui/$(id -u)/fr.local.llm-server` |
 | Arrêter (jusqu'au prochain démarrage) | `launchctl bootout gui/$(id -u)/fr.local.llm-server` |
 | Relancer après un arrêt | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/fr.local.llm-server.plist` |
-| Lancer à la main, sans le service | `./start.sh [flash|27b|27b-dspark]` (service arrêté avant) |
+| Lancer à la main, sans le service | `./start.sh [duo|qwen4|inkling|flash|27b|27b-dspark]` (service arrêté avant) |
 | Changer le mot de passe | `./set-password.sh <nouveau>` (12 caractères minimum, sans espace ; redémarre le service) |
 | Journaux | `logs/llm-server.log` (serveur), `logs/launchd.*.log` (lancement) |
 | Passer en mode diffusion, revenir au LLM | `./mode.sh diffusion`, `./mode.sh llm` ; `./mode.sh` affiche le mode (voir plus bas) |
@@ -197,6 +201,19 @@ Tokens proposés par le MTP et acceptés : 89 % sur le code, 57 % sur la prose a
 | 27B llama.cpp, 2 utilisateurs, prompts de 60K | environ 350 tok/s chacun | 9,7 au total | 386 s |
 | 27B mlx-dspark, 1 utilisateur, prompt de 60K | – | – | 153 s |
 
+**Profils 1M** (5 décembre 2026, `tools/bench.py`, 3 essais, réflexion désactivée, prompts courts) :
+
+| Configuration | Code C++ | Prose française |
+|---|---|---|
+| **Qwen4-35B-A3B + MTP `n-max 2`** (profil `duo`) | **116,7** | **88,3** |
+| Inkling 2 Mini (profil `duo`) | 18,3 | 18,4 |
+| Inkling 2 Mini seul, contexte 8K | 18,7 | 17,7 |
+
+- MTP de Qwen4 : 69 % de tokens acceptés sur le code, 46 % sur la prose.
+- Inkling : environ 3 fois plus lent que prévu (estimation 50 à 70 tok/s), quel que soit le contexte. Tout est sur le GPU (49/49 couches) : c'est l'implémentation des couches bouclées dans llama.cpp, récente. À remesurer après une mise à jour de `llama.cpp-new/`.
+- Profil `duo` : les deux modèles prêts 12 s après le lancement ; 89 Go de mémoire GPU au total (limite 110 Go).
+- Non mesuré : lecture des prompts et génération à 60K, 157K et 1M.
+
 **Mémoire** : Flash-Next occupe 97 Go sur le GPU (limite : 110 Go), dont 10,4 Go de cache KV et 5,5 Go de tampons de calcul. Pendant les tests de charge, il restait au moins 19 % de mémoire libre, sans swap. Le 27B Q8_0 occupe 46 Go.
 
 ## 7. Contexte retenu
@@ -209,7 +226,11 @@ Paramètres communs aux profils llama.cpp (`CTX_ARGS` dans `models.conf`) : `-np
 - **Passer à 3 utilisateurs** (`-np 3` dans `CTX_ARGS`, non testé) : environ 174K tokens garantis par utilisateur avec le même `-c 524288`, et toujours 262K pour un utilisateur seul.
   - Pour donner 262K à chacun des 3, il faudrait `-c 786432`, soit environ 14 Gio de cache. Ça tient sur le GPU, mais la RAM deviendrait juste, avec l'embedding n-gram en cache disque.
   - Le 27B tiendrait 3 × 262K sans difficulté.
-- **Profil `27b-dspark`** : jusqu'à 262 144 tokens par requête (`--context-window`), une requête à la fois.
+- **Profil `27b-dspark`** : jusqu'à 262 144 tokens par requête (`--context-window`), une requête à la fois. mlx-dspark ne sert que l'API : l'interface web et ses outils viennent d'un llama-server en mode routeur sans modèle (environ 100 Mo), derrière `tools/dspark-front.py` (voir `start.sh`).
+- **Profils 1M** (`qwen4`, `inkling` : `CTX_ARGS_1M` = 2 x 1 048 576 tokens ; `duo` : `models-1m.ini`, 1 x 1 048 576 tokens par modèle). Contexte natif des deux modèles, sans YaRN. Peu de couches ont un cache qui grandit avec le contexte :
+  - Qwen4 : 10 couches sur 40 (les autres : Gated DeltaNet, état fixe), environ 11 Kio par token en q8_0, soit environ 11 Gio à 1M ;
+  - Inkling : 4 couches globales sur 24 (les autres : fenêtre de 1 024 tokens), mais les couches bouclées gardent un cache par passage : 32 Kio par token en f16 mesurés à 8K, soit environ 17 Gio à 1M en q8_0.
+  - Lire un prompt de 1M d'un coup prendrait de 20 à 55 min (estimation) : 1M sert aux longues sessions, dont le début reste en cache.
 - **Lecture des longs prompts** : 400 à 650 tok/s. La première requête d'une session d'agent (7 000 à 12 000 tokens d'instructions) prend 10 à 20 s, puis le serveur garde ce début en cache.
 
 ## 8. Modifications système et comment les annuler
@@ -266,9 +287,11 @@ Il faut un jeton de type « Read », copié dans le presse-papiers.
 | `LICENSE` | licence MIT |
 | `install.sh` | installation complète et idempotente |
 | `models.conf` | profils de modèles et paramètres serveur |
+| `models-1m.ini` | presets du profil `duo` (Qwen4 et Inkling chargés ensemble par llama-server en mode routeur) |
 | `start.sh`, `switch.sh`, `status.sh`, `set-password.sh` | exploitation au quotidien |
 | `mode.sh` | bascule LLM ↔ diffusion |
-| `tools/mode-server.py` | pages d'attente et API de bascule sur le port du moteur arrêté (LaunchAgent `fr.local.llm-mode`) |
+| `tools/mode-server.py` | pages d'attente et API de bascule sur le port du moteur arrêté (LaunchAgent `fr.local.llm-mode`), liste et changement des modèles (`/profiles`) |
+| `tools/dspark-front.py` | profil `27b-dspark` : frontal du port 8080 qui envoie la génération à mlx-dspark (127.0.0.1:8081) et l'interface web et les outils à llama-server en mode routeur sans modèle (127.0.0.1:8082) |
 | `setup-diffusion/` | diffusion : `app.py` (page Gradio), `gen_image.py` et `gen_video.py` (ligne de commande, en mode diffusion), `start.sh` (lancé par le LaunchAgent), `setup-diffusion.md` (choix des modèles, réglages, journal) |
 | `system/fr.local.diffusion.plist`, `system/fr.local.llm-mode.plist` | LaunchAgents de la diffusion et de la bascule (`@ROOT@` remplacé par `install.sh`) |
 | `system/fr.local.llm-server.plist` | modèle du LaunchAgent (`@ROOT@` remplacé par `install.sh`) |
@@ -276,17 +299,20 @@ Il faut un jeton de type « Read », copié dans le presse-papiers.
 | `tools/bench.py` | vitesse de génération (code et prose) : `PORT=8080 MODEL=qwen3.8-flash-next python3 tools/bench.py essai 3` |
 | `tools/load.py` | test de charge avec 1 puis 2 utilisateurs et prompts longs : `python3 tools/load.py essai 60000` |
 | `CLIENTS.md`, `clients/*.md` | guides de connexion pour les utilisateurs |
-| `tools/build-webui.py` | construit `webui/` : copie de l'interface web de llama-server, avec l'entrée Documentation et la doc clients en HTML |
+| `tools/build-webui.py` | construit `webui/` (ou `webui-new/` avec `--new`, pour les profils sur `llama.cpp-new/`) : copie de l'interface web de llama-server, avec l'entrée Documentation et la doc clients en HTML |
 | `webui-src/` | sources ajoutées à cette copie : `inject.js` (entrées Documentation et Fichiers, dossier par conversation, boutons Télécharger dans le chat, micro et lecture à voix haute), `docs.css` (style de la doc) |
 | `voice/` | voix de l'interface web : `whisper.sh` (dictée, `whisper-server`), `https.sh` et `Caddyfile` (HTTPS sur le port 8443, certificat auto-signé) |
 | `system/fr.local.whisper-server.plist`, `system/fr.local.llm-https.plist` | LaunchAgents de la voix (`@ROOT@` remplacé par `install.sh`) |
 | `tools-runtime/` | outils de l'interface web : `Dockerfile` (image du conteneur du shell), `setup.sh` (Colima, images, conteneurs), `ui-config.json` (message système par défaut), `mcp.json` (serveur MCP de recherche web), `web/` (serveur MCP `server.py`), `searxng/` (image et réglages SearXNG) |
 
-Ne sont pas versionnés (voir `.gitignore`) : `models/`, `logs/`, `password`, `venv-dspark/`, `python/`, `webui/` (régénéré par `tools/build-webui.py`), `mode`, `setup-diffusion/venv/`, `setup-diffusion/outputs/`, `setup-diffusion/cache/`.
+Ne sont pas versionnés (voir `.gitignore`) : `models/`, `logs/`, `password`, `venv-dspark/`, `python/`, `webui/` et `webui-new/` (régénérés par `tools/build-webui.py`), `llama.cpp-new/` (compilé par `install.sh`), `mode`, `setup-diffusion/venv/`, `setup-diffusion/outputs/`, `setup-diffusion/cache/`.
 
 ## 11. Problèmes connus
 
 - **Claude Code ne fonctionne pas** avec le modèle principal (`Jinja Exception: System message must be at the beginning`). Utilisez OpenCode ou Qwen Code.
+- **Inkling 2 Mini lent sous llama.cpp** : 18 tok/s mesurés au lieu de 50 à 70 attendus (section 6). Pas de décodage spéculatif pour lui dans llama.cpp mainline.
+- **Profil `duo` : les autres modèles répondent `model not found`.** Seuls `qwen4-35b-a3b` et `inkling-2-mini` sont chargés ; pour Flash-Next ou le 27B, changer de profil.
+- **Interface web : une copie par llama-server.** `webui/` est celle du llama.cpp Homebrew, `webui-new/` celle de `llama.cpp-new/`. `tools/build-webui.py` refuse de copier l'interface du mauvais binaire (il compare avec `/props`) ; après une mise à jour de l'un ou l'autre, relancer le script avec ou sans `--new`, pendant qu'un profil de ce binaire tourne. Le service worker de `llama.cpp-new` est `/service-worker.js` (et non plus `/sw.js`) : s'il manque dans la copie, llama-server sert à sa place un worker qui se désinstalle et recharge la page, ce qui donne une page vide en boucle (constaté le 05/12/2026 sur `https://…:8443`). Le script le copie, refuse de copier ce worker de suppression, et ajoute l'empreinte de l'index à sa version pour que les navigateurs relisent l'index après chaque reconstruction.
 - **Un très long prompt bloque l'autre utilisateur.** Le serveur lit les prompts l'un après l'autre : deux prompts de 157K envoyés en même temps mettent environ 13 minutes.
 - **Command Line Tools** : l'éditeur de liens refuse le SDK par défaut, `MacOSX27.0.sdk` (`tapi error: malformed file`). Compilez avec `-isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`, ou mettez à jour les Command Line Tools (`softwareupdate --list`).
 - **Python 3.15 Homebrew (OpenSSL 4.0)** : des délais dépassés pendant l'établissement des connexions chiffrées ont été constatés avec `pip` et `hf`. C'est pourquoi mlx-dspark tourne sur un Python 3.12 géré par `uv`.
@@ -315,6 +341,8 @@ Chaque modification faite après l'installation, avec l'endroit où elle est rej
 | 26/10/2026 | **Un dossier par conversation et suppression des fichiers** : chaque conversation de l'interface web a son dossier `/work/<id>`, effacé avec elle ; fichiers dans le volume Docker `setup-llm-fichiers` au lieu de `~/LLM-fichiers`, `/work` non listable pour qu'un utilisateur ne voie pas les fichiers d'un autre ; menu **Fichiers** limité aux conversations du navigateur, avec **Supprimer** | `webui-src/inject.js`, `webui-src/docs.css`, `tools-runtime/Dockerfile`, `tools-runtime/setup.sh`, `tools-runtime/ui-config.json`, `install.sh`, `CLIENTS.md` | étape 6 bis, étape 11 |
 | 01/11/2026 | **Mode diffusion et bascule LLM ↔ diffusion** : page Gradio (FLUX.2 klein 4B pour les images, Wan 2.2 TI2V 5B pour la vidéo) qui remplace le LLM en mémoire ; bascule par `mode.sh`, par l'entrée **Images et vidéo** de l'interface web ou par le bouton de la page de diffusion ; en mode diffusion, le port 8080 répond 503 avec un message clair ; mode gardé au redémarrage | `mode.sh`, `tools/mode-server.py`, `setup-diffusion/`, `system/fr.local.diffusion.plist`, `system/fr.local.llm-mode.plist`, `system/fr.local.llm-server.plist` (`KeepAlive`), `start.sh`, `switch.sh`, `status.sh`, `models.conf`, `voice/Caddyfile`, `webui-src/inject.js`, `tools/build-webui.py`, `install.sh`, `.gitignore`, `CLIENTS.md` | étape 6 quater, étape 7, étape 9 |
 | 01/11/2026 | **Diffusion, modèles et page** : modèles de diffusion déplacés du cache Hugging Face vers `models/` ; liste **Modèle image** (FLUX.2 klein 4B et 9B, encodeurs sans refus, MOSS-Image) limitée aux modèles présents et complets, relue à chaque ouverture ; LoRA pour klein (`models/loras/`, filtrées par modèle, curseur de force, dépendance `peft`) ; suppression depuis la page (sélection par défaut de la dernière image, passage à la suivante, copies du cache effacées) ; cache de Gradio dans `setup-diffusion/cache/` | `setup-diffusion/app.py`, `setup-diffusion/start.sh`, `setup-diffusion/gen_image.py`, `setup-diffusion/gen_video.py`, `setup-diffusion/setup-diffusion.md`, `install.sh` (`--local-dir`, `peft`), `.gitignore`, `CLIENTS.md` | étape 6 quater |
+| 07/11/2026 | **Changement de modèle depuis l'interface web** : section **Modèles du serveur** dans la fenêtre **Models** (profils de `models.conf`, bouton **Charger**), aussi sur les pages d'attente des ports 7860 et 8080 ; `switch.sh` prend le verrou de `mode.sh` et attend que le modèle réponde. **Interface web en profil 27b-dspark** : `tools/dspark-front.py` sur le port 8080, mlx-dspark sur 127.0.0.1:8081, llama-server en mode routeur sans modèle sur 127.0.0.1:8082 pour l'interface et les outils ; le frontal ajoute les statistiques (t/s), traduit `thinking_budget_tokens` en `reasoning_effort` et garde le flux vivant pendant les appels d'outils ; mlx-dspark passe de 2048 à 65536 tokens par réponse par défaut (`--default-max-tokens`), la réflexion était coupée | `tools/mode-server.py` (`GET`/`POST /profiles`), `tools/dspark-front.py`, `start.sh`, `switch.sh`, `mode.sh`, `models.conf` (`DSPARK_PORT`, `UI_PORT`), `voice/Caddyfile` (`/setup-llm-profiles`), `webui-src/inject.js`, `CLIENTS.md` | étape 7, étape 11 |
 | 25/10/2026 | **Préparation à la publication** : aucun secret dans les fichiers suivis ni dans l'historique (mot de passe, jeton Hugging Face, clés) ; prénom, nom du Mac et exemple SSH anonymisés ; `SETUP_M5.md` (notes personnelles) retiré du dépôt ; licence MIT ; encadré « Utiliser ce dépôt sur votre machine » | `README.md`, `CLIENTS.md`, `clients/HERMES.md`, `LICENSE`, `.gitignore` | — (documentation) |
+| 05/12/2026 | **Qwen4-35B-A3B et Inkling 2 Mini en contexte 1M** : llama.cpp `b12999` compilé dans `llama.cpp-new/` (Homebrew inchangé pour les profils d'origine), binaire choisi par profil (`LLAMA_BIN`) ; profils `qwen4`, `inkling` (2 x 1M) et **`duo`** (les deux chargés ensemble par llama-server en mode routeur, `models-1m.ini`, choix par le nom du modèle, 1M chacun), `duo` par défaut ; interface web `webui-new/` (`tools/build-webui.py --new`, contrôle du binaire qui tourne) ; `inject.js` gère le champ de saisie CodeMirror de la nouvelle interface (micro, texte dicté inséré par l'EditorView) ; mesures section 6. Jeveration (images, NUS) écarté : CUDA seulement, 512 px | `models.conf`, `models-1m.ini`, `start.sh`, `tools/build-webui.py`, `tools/mode-server.py`, `install.sh` (étape 3 bis, `--no-1m`), `.gitignore`, `CLIENTS.md`, `clients/QWEN-CODE.md`, `webui-src/inject.js` | étape 1, étape 3, étape 11 |
 
 **Après une modification d'un guide `.md`**, régénérez la doc de l'interface web : `uv run --no-project --with markdown python tools/build-webui.py`.

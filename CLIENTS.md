@@ -11,9 +11,10 @@ Valables pour tous les clients :
 |---|---|
 | Base URL (API compatible OpenAI) | `http://192.168.1.92:8080/v1` |
 | Clé API (« API key ») | le mot de passe partagé, que l'on vous a transmis |
-| Nom du modèle | `qwen3.8-flash-next` (modèle principal) ou `qwen3.8-27b` (secours) |
+| Nom du modèle | `qwen4-35b-a3b` et `inkling-2-mini` (chargés ensemble, réglage par défaut) ; ou `qwen3.8-flash-next`, `qwen3.8-27b` selon le profil chargé |
 
-- **Un seul modèle est chargé à la fois.** `GET /v1/models` indique lequel est disponible en ce moment.
+- **Par défaut, deux modèles sont chargés ensemble** : `qwen4-35b-a3b` (Qwen4, rapide : environ 117 tok/s en code, 88 en prose) et `inkling-2-mini` (Inkling 2 Mini, environ 18 tok/s). Le nom du modèle dans la requête choisit, sans attente : `/model` dans Qwen Code suffit. Contexte : jusqu'à **1 048 576 tokens**, pour une personne à la fois par modèle.
+- **Les autres modèles** (`qwen3.8-flash-next`, `qwen3.8-27b`, 262 144 tokens de contexte) ne sont disponibles qu'après un changement de profil sur le Mac (voir « Changer de modèle » plus bas) ; un seul est alors chargé. `GET /v1/models` indique ce qui est disponible en ce moment.
 - **L'IP change selon le réseau** (maison, bureau). Si elle a changé, demandez la nouvelle à l'administrateur du Mac : elle est affichée par `status.sh` sur le Mac.
 - **Le nom Bonjour du Mac (`<NOM_DU_MAC>.local`)** peut marcher sur certains réseaux, mais pas sous WSL2. **Utilisez l'IP.**
 
@@ -83,7 +84,7 @@ Ce que vous devez obtenir :
 ### Niveau de réflexion
 
 Qwen3.8 réfléchit avant de répondre. Chaque requête peut fixer deux réglages :
-- **`reasoning_effort`** dit au modèle à quel point réfléchir : `medium`, `high` ou `xhigh`. N'envoyez jamais `max` : le modèle refuse la requête avec une erreur 500.
+- **`reasoning_effort`** dit au modèle à quel point réfléchir : `medium`, `high` ou `xhigh`. N'envoyez jamais `max` : le modèle refuse la requête avec une erreur 500. **Qwen4 (`qwen4-35b-a3b`) refuse `medium`** : envoyez-lui `low` à la place (il accepte `low`, `high`, `xhigh`).
 - **`thinking_budget_tokens`** fixe le plafond : une fois atteint, le serveur arrête la réflexion et le modèle écrit sa réponse.
 
 | Niveau | `reasoning_effort` | `thinking_budget_tokens` |
@@ -139,6 +140,9 @@ Ouvrez **`http://192.168.1.92:8080`** dans un navigateur. C'est l'interface de c
   - **Dictée** : bouton **micro** à côté du bouton d'envoi. Cliquez, parlez, puis cliquez à nouveau : le texte transcrit s'ajoute au message, que vous pouvez corriger avant de l'envoyer. La transcription se fait sur le Mac, pas sur Internet.
   - **Le micro demande l'adresse en HTTPS : `https://192.168.1.92:8443`.** Au premier accès, le navigateur affiche une alerte de sécurité, car le certificat est celui du Mac et non d'une autorité reconnue : cliquez sur *Paramètres avancés*, puis *Continuer vers le site*. Saisissez ensuite le mot de passe une fois. Vos conversations de l'adresse `http://…:8080` n'y apparaissent pas : chaque adresse garde les siennes.
   - Le navigateur demande l'autorisation d'utiliser le micro la première fois : acceptez.
+- **Choisir entre Qwen4 et Inkling** (réglage par défaut du Mac) : sélecteur de modèle de l'interface, à côté du bouton d'envoi ; les deux sont chargés, le changement est immédiat.
+- **Changer de modèle** : icône **Models** (cube) du menu, section **Modèles du serveur** en bas de la fenêtre. Elle liste les modèles installés sur le Mac ; **Charger** (cliquez deux fois pour confirmer) remplace le modèle en mémoire, ce qui **coupe le chat et les clients de code pour tout le monde** pendant 30 s à 2 min. La page se recharge ensuite avec le nouveau modèle.
+  - `qwen3.8-27b` existe en deux profils : **27b** (llama.cpp, plusieurs utilisateurs en parallèle) et **27b-dspark** (MLX, 2 à 3 fois plus rapide pour une personne seule, requêtes traitées l'une après l'autre). Les deux marchent dans l'interface web, outils et recherche web compris.
 - **Générer des images et des vidéos** : page **`http://192.168.1.92:7860`**, avec le même mot de passe (nom d'utilisateur au choix).
   - Le Mac ne garde qu'un modèle en mémoire. Pour générer, il faut **passer en mode diffusion**, ce qui **coupe le chat et les clients de code pour tout le monde** jusqu'au retour en mode LLM.
   - Pour basculer : entrée **Images et vidéo** du menu de l'interface web (cliquez deux fois pour confirmer), ou bouton de la page `:7860`. Comptez quelques secondes ; chaque modèle se charge ensuite à sa première génération.

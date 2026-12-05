@@ -69,7 +69,7 @@ if launchctl print $GUI/$STOP >/dev/null 2>&1; then
   for i in {1..60}; do launchctl print $GUI/$STOP >/dev/null 2>&1 || break; sleep 1; done
 fi
 if [[ $STOP == fr.local.llm-server ]]; then
-  for i in {1..60}; do pgrep -qf "(llama-server|mlx-dspark serve) .*--port $PORT" || break; sleep 1; done
+  for i in {1..60}; do pgrep -qf "(llama-server|mlx-dspark serve|dspark-front.py) .*--port ($PORT|$DSPARK_PORT|$UI_PORT)( |$)" || break; sleep 1; done
 else
   for i in {1..60}; do pgrep -qf "setup-diffusion/app.py" || break; sleep 1; done
 fi

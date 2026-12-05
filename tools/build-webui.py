@@ -36,7 +36,17 @@ OUT = ROOT / "webui"
 SRC = ROOT / "webui-src"
 SERVER = "http://127.0.0.1:8080"
 LLAMA_SERVER = "/opt/homebrew/bin/llama-server"
+# --new : interface du llama.cpp compile a part (llama.cpp-new/, profils qwen4 et inkling de models.conf),
+# copiee dans webui-new/. A lancer pendant qu'un de ces profils tourne sur le port 8080.
+if "--new" in sys.argv[1:]:
+    OUT = ROOT / "webui-new"
+    LLAMA_SERVER = str(ROOT / "llama.cpp-new/build/bin/llama-server")
 MARKER = "setup-llm-docs-inject"
+# Service worker de l'interface : sw.js (llama.cpp Homebrew 0.7.0), service-worker.js (llama.cpp-new).
+SW_NAMES = ("sw.js", "service-worker.js")
+# Avec --path, llama-server repond a ces chemins, s'ils manquent dans la copie, par un service worker
+# qui se desinstalle et recharge la page (boucle, page vide) : il ne doit jamais etre copie.
+SW_REMOVE_SIGN = "self.registration.unregister()"
 
 # Pages de doc : (fichier source, identifiant, titre dans le menu).
 DOCS = [
@@ -70,12 +80,14 @@ def asset_refs(name, data):
         for ref in re.findall(r'(?:href|src)="([^"#?]+)"', text):
             if not ref.startswith(("http:", "https:", "data:", "#")):
                 refs.add(ref)
-    elif name.endswith((".js", ".css", ".webmanifest")):
-        for ref in re.findall(r'["\'(](\.{0,2}/?[A-Za-z0-9_./-]+\.(?:js|css|png|svg|ico|json|webmanifest|woff2?|wasm))["\')]', text):
+    elif name.endswith((".js", ".mjs", ".css", ".webmanifest")):
+        # Backtick : chemins dans des gabarits JS (ex. SERVICE_WORKER:`/service-worker.js` depuis llama.cpp b12999).
+        for ref in re.findall(r'["\'(`](\.{0,2}/?[A-Za-z0-9_./-]+\.(?:m?js|css|png|svg|ico|json|webmanifest|woff2?|wasm))["\')`]', text):
             refs.add(ref)
-    if name == "sw.js":
+    if name in SW_NAMES:
         # Service worker : fichiers precaches et module workbox charge par define(["./workbox-..."]).
         refs.update(re.findall(r'url:"([^"]+)"', text))
+        refs.update(re.findall(r'path:`([^`]+)`', text))  # worker SvelteKit (service-worker.js)
         refs.update(m + ".js" for m in re.findall(r'define\(\["(\./[^"]+)"', text))
     # Dans le JS, un chemin relatif peut viser le dossier du fichier ou la racine de la page :
     # les deux sont essayes, ceux qui n'existent pas sont ignores par copy_ui.
@@ -109,6 +121,14 @@ def copy_ui(dest):
                 missing += 1
                 continue
             raise
+        if name in SW_NAMES and SW_REMOVE_SIGN in data.decode("utf-8", "replace"):
+            if name == "sw.js":
+                # Ancien chemin : llama.cpp-new y sert ce worker pour nettoyer les navigateurs venus avec
+                # l'ancienne interface ; non copie, llama-server continue de le servir.
+                missing += 1
+                continue
+            sys.exit(f"{name} recu du serveur est le service worker de suppression de llama-server (copie servie "
+                     "avec --path) : supprimez .llama-version de la copie, redemarrez le service, relancez ce script.")
         target = dest / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
@@ -145,17 +165,45 @@ def inject(index):
 def patch_service_worker(dest):
     """Met a jour l'empreinte de l'index dans le precache du service worker : sans cela, un navigateur
     deja venu garderait en cache l'index d'origine, sans l'entree Documentation."""
-    sw = dest / "sw.js"
-    if not sw.exists():
+    sw = next((dest / n for n in SW_NAMES if (dest / n).exists()), None)
+    if sw is None:
+        print("Service worker absent de la copie")
         return
     rev = hashlib.md5((dest / "index.html").read_bytes()).hexdigest()
+    if sw.name == "service-worker.js":
+        # Worker SvelteKit (llama.cpp-new) : index ("./") mis en cache sous llama-ui-<version>. L'empreinte
+        # ajoutee a la version change le fichier, donc le navigateur reinstalle le worker et relit l'index.
+        text, n = re.subn(r'version:`(\d+)(?:-[0-9a-f]+)?`', lambda m: f"version:`{m.group(1)}-{rev[:12]}`",
+                          sw.read_text(), count=1)
+        sw.write_text(text)
+        print("Service worker : version marquee avec l'empreinte de l'index" if n else
+              "Service worker : version introuvable")
+        return
     text, n = re.subn(r'\{url:"\./",revision:"[0-9a-f]*"\}', '{url:"./",revision:"%s"}' % rev, sw.read_text())
     sw.write_text(text)
     print("Service worker : empreinte de l'index mise a jour" if n else "Service worker : entree de l'index introuvable")
 
 
+def check_running_binary(version):
+    """Arrete si le serveur du port 8080 tourne avec l'autre llama-server (Homebrew ou llama.cpp-new) :
+    la copie de son interface serait enregistree sous la mauvaise version. /props donne "b<build>-<commit>"."""
+    key = (ROOT / "password").read_text().strip()
+    req = urllib.request.Request(SERVER + "/props", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            build = json.load(r).get("build_info", "")
+    except (urllib.error.URLError, OSError, ValueError):
+        return  # serveur arrete ou profil 27b-dspark : verification impossible, la suite decide
+    commit = build.rsplit("-", 1)[-1]
+    if commit and commit not in version:
+        other = "sans --new" if "--new" in sys.argv[1:] else "avec --new"
+        sys.exit(f"Le serveur tourne avec un autre llama-server ({build}) que {LLAMA_SERVER} ({version}).\n"
+                 f"Relancez ce script {other}, ou changez de profil (switch.sh) avant.")
+
+
 def main():
     version = llama_version()
+    check_running_binary(version)
     stamp = OUT / ".llama-version"
     have_copy = (OUT / "index.html").exists() and stamp.exists() and stamp.read_text().strip() == version
     try:
@@ -173,7 +221,7 @@ def main():
         )
     if not serving_copy:
         print(f"Copie de l'interface integree ({version})")
-        tmp = OUT.with_name("webui.tmp")
+        tmp = OUT.with_name(OUT.name + ".tmp")
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir()
         copy_ui(tmp)

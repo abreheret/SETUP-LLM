@@ -14,9 +14,16 @@
 #                setup-llm-fichiers, /work non listable ; suppression depuis le menu Fichiers
 #   01/11/2026 : mode diffusion (images FLUX.2 klein, video Wan 2.2, page Gradio :7860) et bascule
 #                LLM <-> diffusion (mode.sh, tools/mode-server.py) : etape 6 quater, etape 7
+#   07/11/2026 : changement de modele depuis l'interface web (fenetre Models, GET/POST /profiles de
+#                tools/mode-server.py, switch.sh) ; interface web en profil 27b-dspark
+#                (tools/dspark-front.py, llama-server en mode routeur sans modele) : etape 7, etape 11
+#   05/12/2026 : Qwen4-35B-A3B et Inkling 2 Mini en contexte 1M (profils qwen4, inkling, duo), avec un
+#                llama.cpp recent compile dans llama.cpp-new/ et son interface webui-new/ : etape 3 bis,
+#                etape 11 ; le llama.cpp Homebrew reste celui des profils d'origine
 #
-# Usage : ./install.sh [--no-dspark] [--no-models] [--no-tools] [--no-voice] [--no-diffusion] [--no-sudo] [--yes]
+# Usage : ./install.sh [--no-dspark] [--no-1m] [--no-models] [--no-tools] [--no-voice] [--no-diffusion] [--no-sudo] [--yes]
 #   --no-dspark : ne pas installer mlx-dspark ni le modele MLX (profil 27b-dspark)
+#   --no-1m     : ne pas compiler llama.cpp-new ni telecharger Qwen4 et Inkling (profils qwen4, inkling, duo)
 #   --no-models : ne rien telecharger (modeles deja presents ou copies a la main)
 #   --no-tools  : ne pas installer Colima ni le conteneur des outils (interface web sans outils)
 #   --no-voice  : ne pas installer la dictee (whisper-server) ni l'acces HTTPS :8443 (Caddy)
@@ -53,6 +60,18 @@ DENSE_REPO=unsloth/Qwen3.8-27B-GGUF
 DENSE_FILES=(Qwen3.8-27B-Q8_0.gguf)
 MLX_REPO=mlx-community/Qwen3.8-27B-8bit
 DFLASH_REPO=incoai/Qwen3.8-27B-DFlash2
+# Profils 1M (qwen4, inkling, duo) : llama.cpp compile a part, tag teste le 05/12/2026.
+NEW_LLAMA_TAG=b12999
+QWEN4_REPO=unsloth/Qwen4-35B-A3B-GGUF
+# 2e fichier : embedding n-gram seul (11,5 Go), garde sur le SSD (-ot dans models-1m.ini).
+# Tete MTP integree au GGUF : MTP/ n'est pas necessaire.
+QWEN4_FILES=(
+  UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+  UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+  mmproj-F16.gguf
+)
+INKLING_REPO=ggml-org/Inkling-2-Mini-GGUF
+INKLING_FILES=(Inkling-2-Mini-IQ4_NL.gguf mmproj-Inkling-2-Mini-BF16.gguf)
 WHISPER_REPO=ggerganov/whisper.cpp
 WHISPER_FILE=ggml-large-v3-turbo.bin
 # Diffusion (setup-diffusion/app.py) : modeles lus par diffusers dans le cache Hugging Face.
@@ -61,17 +80,18 @@ DIFF_VIDEO_REPO=Wan-AI/Wan2.2-TI2V-5B-Diffusers
 DIFF_PACKAGES=(torch torchvision diffusers transformers accelerate sentencepiece protobuf ftfy
   huggingface_hub imageio imageio-ffmpeg gradio peft)
 
-WITH_DSPARK=1 WITH_MODELS=1 WITH_TOOLS=1 WITH_VOICE=1 WITH_DIFFUSION=1 WITH_SUDO=1 ASSUME_YES=0
+WITH_DSPARK=1 WITH_1M=1 WITH_MODELS=1 WITH_TOOLS=1 WITH_VOICE=1 WITH_DIFFUSION=1 WITH_SUDO=1 ASSUME_YES=0
 for arg in "$@"; do
   case $arg in
     --no-dspark) WITH_DSPARK=0 ;;
+    --no-1m) WITH_1M=0 ;;
     --no-models) WITH_MODELS=0 ;;
     --no-tools) WITH_TOOLS=0 ;;
     --no-voice) WITH_VOICE=0 ;;
     --no-diffusion) WITH_DIFFUSION=0 ;;
     --no-sudo) WITH_SUDO=0 ;;
     --yes) ASSUME_YES=1 ;;
-    -h|--help) sed -n '2,25p' $0; exit 0 ;;
+    -h|--help) sed -n '2,32p' $0; exit 0 ;;
     *) echo "Option inconnue : $arg" >&2; exit 1 ;;
   esac
 done
@@ -117,7 +137,7 @@ hf_fetch() {
     [[ -n $line ]] || die "$repo : fichier $f absent du depot"
     size=${${(s: :)line}[2]} sha=${${(s: :)line}[3]}
     for attempt in 1 2 3 4 5; do
-      if [[ -f $dest/$f && $(stat -f %z $dest/$f) == $size ]]; then
+      if [[ -f $dest/$f && $(stat -L -f %z $dest/$f) == $size ]]; then
         if [[ $sha == - || $(shasum -a 256 $dest/$f | cut -d' ' -f1) == $sha ]]; then
           ok "$repo/$f ($(( size / 1000000 )) Mo, verifie)"
           continue 2
@@ -157,7 +177,7 @@ mkdir -p $LOG_DIR $MODELS
 if [[ $ROOT != $DEFAULT_ROOT ]]; then
   warn "dossier $ROOT different de $DEFAULT_ROOT : les chemins absolus des scripts vont etre adaptes"
   confirm "Adapter les chemins dans start.sh, switch.sh, status.sh, set-password.sh, models.conf et tools/ ?" || die "abandon"
-  sed -i '' "s|$DEFAULT_ROOT|$ROOT|g" $ROOT/{start.sh,switch.sh,status.sh,set-password.sh,models.conf} $ROOT/tools/*.py
+  sed -i '' "s|$DEFAULT_ROOT|$ROOT|g" $ROOT/{start.sh,switch.sh,status.sh,set-password.sh,models.conf,models-1m.ini} $ROOT/tools/*.py
   ok "chemins adaptes"
 fi
 
@@ -237,6 +257,38 @@ else
       hf_fetch $DFLASH_REPO $MODELS/qwen3.8-27b-dflash2
     else
       warn "modele MLX non telecharge : le profil 27b-dspark ne marchera pas"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "Etape 3 bis : llama.cpp recent et modeles 1M (profils qwen4, inkling, duo)"
+# ---------------------------------------------------------------------------------------------
+# Qwen4 et Inkling demandent un llama.cpp plus recent que celui de Homebrew. Il est compile a part dans
+# llama.cpp-new/ : le llama.cpp Homebrew des profils flash, 27b et 27b-dspark ne change pas.
+NEW_BIN=$ROOT/llama.cpp-new/build/bin/llama-server
+if (( ! WITH_1M )); then
+  warn "etape sautee (--no-1m) : profils qwen4, inkling et duo indisponibles"
+else
+  if [[ ! -x $NEW_BIN ]]; then
+    brew list --versions cmake >/dev/null || brew install cmake
+    [[ -d $ROOT/llama.cpp-new ]] ||
+      git clone --depth 1 --branch $NEW_LLAMA_TAG https://github.com/ggml-org/llama.cpp $ROOT/llama.cpp-new
+    echo "  compilation de llama.cpp $NEW_LLAMA_TAG (Metal), quelques minutes..."
+    cmake -S $ROOT/llama.cpp-new -B $ROOT/llama.cpp-new/build -DCMAKE_BUILD_TYPE=Release >/dev/null
+    cmake --build $ROOT/llama.cpp-new/build -j --target llama-server >/dev/null
+  fi
+  $NEW_BIN --help 2>&1 | has -- --models-preset || die "$NEW_BIN sans mode routeur (--models-preset)"
+  ok "llama.cpp-new : $($NEW_BIN --version 2>&1 | head -1)"
+  if (( WITH_MODELS )); then
+    SIZE_QWEN4=$(total_size_gb $QWEN4_REPO $QWEN4_FILES)
+    SIZE_INKLING=$(total_size_gb $INKLING_REPO $INKLING_FILES)
+    echo "  Qwen4-35B-A3B UD-Q4_K_XL + vision : $SIZE_QWEN4 Go ; Inkling 2 Mini IQ4_NL + vision : $SIZE_INKLING Go"
+    if confirm "Telecharger (ou verifier) ces modeles ?"; then
+      hf_fetch $QWEN4_REPO $MODELS/qwen4-35b-a3b $QWEN4_FILES
+      hf_fetch $INKLING_REPO $MODELS/inkling-2-mini $INKLING_FILES
+    else
+      warn "modeles 1M non telecharges : profils qwen4, inkling et duo indisponibles"
     fi
   fi
 fi
@@ -453,7 +505,9 @@ step "Etape 11 : documentation clients dans l'interface web"
 # ---------------------------------------------------------------------------------------------
 if [[ $(awk -F= '/^DEFAULT_PROFILE=/{print $2}' $ROOT/models.conf) == 27b-dspark ]]; then
   warn "etape sautee : le profil 27b-dspark (mlx-dspark) n'a pas d'interface web"
-elif uv run --no-project --with markdown python $ROOT/tools/build-webui.py; then
+# Profil par defaut sur llama.cpp-new (qwen4, inkling, duo) : interface copiee dans webui-new/ (--new).
+elif uv run --no-project --with markdown python $ROOT/tools/build-webui.py \
+    $(zsh -c "source $ROOT/models.conf; LLAMA_BIN=; profile_\$DEFAULT_PROFILE; [[ -n \$LLAMA_BIN ]] && echo --new"); then
   if curl -s -H 'Accept-Encoding: gzip' http://127.0.0.1:8080/ | gunzip 2>/dev/null | has setup-llm-docs-inject; then
     ok "interface web avec l'entree Documentation deja servie (doc regeneree)"
   else
