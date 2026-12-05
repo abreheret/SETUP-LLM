@@ -53,7 +53,7 @@ hermes model
 2. Remplissez :
    - **Base URL** : `http://192.168.1.92:8080/v1`
    - **API key** : le mot de passe partagé
-   - **Modèle** : `qwen3.8-flash-next`
+   - **Modèle** : `qwen4-35b-a3b`
 3. **Faites ensuite les étapes de confidentialité de la section 3.3.** L'assistant ne les fait pas.
 
 ### 3.2 Méthode manuelle : fichiers complets à copier-coller (méthode testée)
@@ -72,7 +72,7 @@ chmod 600 ~/.hermes/.env
 MAC_IP=192.168.1.92
 NIVEAU=max   # medium, high ou max
 case $NIVEAU in
-  medium) EFFORT=medium; BUDGET=2048 ;;
+  medium) EFFORT=low;    BUDGET=2048 ;;   # Qwen4 refuse "medium" : low a la place
   high)   EFFORT=high;   BUDGET=8192 ;;
   *)      EFFORT=xhigh;  BUDGET=24576 ;;
 esac
@@ -83,9 +83,9 @@ cat > ~/.hermes/config.yaml <<EOF
 model:
   provider: custom
   base_url: http://${MAC_IP}:8080/v1
-  default: qwen3.8-flash-next
+  default: qwen4-35b-a3b
   key_env: MAC_LLM_PASSWORD
-  context_length: 262144
+  context_length: 1048576
 
 # Niveau de reflexion ($NIVEAU) : effort demande au modele...
 agent:
@@ -171,7 +171,7 @@ ss -tnp | grep -E 'python|hermes'
 
 ### 3.4 Niveau de réflexion : Medium, High ou Max
 
-Qwen3.8 réfléchit avant de répondre. Comme dans l'interface web du serveur, vous choisissez combien de temps :
+Le modèle réfléchit avant de répondre. Comme dans l'interface web du serveur, vous choisissez combien de temps :
 
 | `NIVEAU` | Plafond de réflexion | Pour quoi |
 |---|---|---|
@@ -181,7 +181,7 @@ Qwen3.8 réfléchit avant de répondre. Comme dans l'interface web du serveur, v
 
 - **Changer de niveau** : relancez la commande de la section 3.2 avec une autre valeur de `NIVEAU`, puis `hermes config migrate`.
 - **Deux réglages par niveau.** `agent.reasoning_effort` dit au modèle à quel point réfléchir. `extra_body.thinking_budget_tokens` fixe le plafond : une fois atteint, le serveur arrête la réflexion et le modèle écrit sa réponse.
-- **`/reasoning medium` ou `/reasoning high`** change l'effort pendant une session, mais pas le plafond. N'utilisez jamais `/reasoning max` ni `ultra` : le modèle n'accepte que `low`, `medium`, `high` et `xhigh`, et refuse la requête avec une erreur 500.
+- **`/reasoning medium` ou `/reasoning high`** change l'effort pendant une session, mais pas le plafond. N'utilisez jamais `/reasoning max` ni `ultra` : le modèle n'accepte que `low`, `medium`, `high` et `xhigh`, et refuse la requête avec une erreur 500. **Qwen4 refuse aussi `medium`** : utilisez `/reasoning low` à la place.
 - **Pourquoi pas de niveau « illimité »** : sans plafond, le modèle a déjà réfléchi plus de 40 000 tokens sur un problème sans jamais conclure.
 
 ## 4. Premier lancement
@@ -191,8 +191,8 @@ cd ~/mon-projet
 hermes
 ```
 
-- **Le modèle** : Flash-Next est le modèle par défaut. Pour le modèle de secours : `/model qwen3.8-27b` pour la session en cours, ou `/model qwen3.8-27b --global` pour l'enregistrer.
-- **Un seul modèle est chargé à la fois sur le Mac.**
+- **Le modèle** : Qwen4 (`qwen4-35b-a3b`) est le modèle par défaut. Inkling 2 Mini est chargé en même temps sur le Mac : `/model inkling-2-mini` pour la session en cours, ou `/model inkling-2-mini --global` pour l'enregistrer. Le changement est immédiat ; Inkling est plus lent (environ 18 tok/s contre 117 pour Qwen4 en code).
+- **`qwen3.8-flash-next` et `qwen3.8-27b`** ne répondent que si l'administrateur a chargé leur profil sur le Mac ; sinon, erreur `model not found`. Leur contexte est de 262 144 tokens : remettez `context_length: 262144` pour eux.
 
 Premier prompt de test, qui utilise les outils :
 ```
@@ -269,7 +269,7 @@ Le modèle reste celui du Mac. Seules les commandes partent sur `serveur.local`.
 
 ## 6. Réglages recommandés pour ce serveur
 
-- **Contexte : `context_length: 262144`.** Le serveur garantit cette taille par utilisateur, même quand deux personnes l'utilisent en même temps. Hermes demande au moins 64 000 tokens.
+- **Contexte : `context_length: 1048576`** (1M) pour Qwen4 et Inkling, une personne à la fois par modèle ; 262 144 pour Flash-Next et le 27B. Hermes demande au moins 64 000 tokens.
 - **Taille du premier prompt.** Hermes envoie un prompt système et des définitions d'outils volumineux. Avec la configuration ci-dessus, le premier message fait **11 328 tokens**, mesurés dans les journaux du serveur. Le serveur met environ 16 s à le lire, puis le garde en cache. Il reste donc **environ 250 000 tokens** pour votre conversation. Si vous réactivez des outils, ce premier prompt grossit.
 - **Température** : laissez la valeur par défaut. Le serveur applique les réglages recommandés pour Qwen3.8.
 - **Réflexion** : Max par défaut ; `medium` pour les petites tâches (section 3.4).

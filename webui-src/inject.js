@@ -123,8 +123,37 @@
         console.warn("[setup-llm] dossier de conversation :", e.message);
       }
     }
+    if ((init?.method || "GET").toUpperCase() === "GET" && /\/(v1\/)?models(\?|$)/.test(url)) {
+      return preferModels(await origFetch(input, init));
+    }
     return origFetch(input, init);
   };
+
+  // Profil duo : le serveur liste les modeles par ordre alphabetique (inkling-2-mini avant
+  // qwen4-35b-a3b) et l'interface preselectionne le premier modele charge pour une nouvelle
+  // conversation. Les modeles de PREFERRED_MODELS passent en tete de la liste vue par l'interface ;
+  // une conversation existante garde le modele de sa derniere reponse.
+  const PREFERRED_MODELS = ["qwen4-35b-a3b"];
+  async function preferModels(res) {
+    if (!res.ok) return res;
+    try {
+      const body = await res.clone().json();
+      const rank = (m) => {
+        const i = PREFERRED_MODELS.indexOf(m?.id ?? m?.model ?? m?.name);
+        return i < 0 ? PREFERRED_MODELS.length : i;
+      };
+      for (const key of ["data", "models"]) {
+        if (Array.isArray(body[key])) body[key] = body[key].map((m, i) => [m, i])
+          .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([m]) => m);
+      }
+      const headers = new Headers(res.headers);
+      headers.delete("content-length");
+      headers.delete("content-encoding");
+      return new Response(JSON.stringify(body), { status: res.status, statusText: res.statusText, headers });
+    } catch {
+      return res;
+    }
+  }
 
   // Dexie (base de l'interface) efface une conversation avec delete(id), une a une.
   const idbDelete = IDBObjectStore.prototype.delete;
@@ -873,10 +902,14 @@
   function renderProfiles(sec, st) {
     const list = sec.querySelector(".setup-llm-plist");
     list.textContent = "";
-    for (const p of st.profiles) {
+    // Profil charge en tete, puis les plus recents de models.conf : le menu du selecteur de modele est
+    // court et n'en montre que le debut sans defilement.
+    const ordered = [...st.profiles].reverse().sort((a, b) => (b.name === st.active) - (a.name === st.active));
+    for (const p of ordered) {
       const row = document.createElement("div");
+      const pad = sec.classList.contains("setup-llm-compact") ? ".35rem .7rem" : ".6rem .9rem";
       row.style.cssText =
-        "display:flex;gap:.75rem;align-items:center;justify-content:space-between;padding:.6rem .9rem;" +
+        "display:flex;gap:.75rem;align-items:center;justify-content:space-between;padding:" + pad + ";" +
         "border-top:1px solid rgba(127,127,127,.2)";
       const info = document.createElement("div");
       const name = document.createElement("div");
@@ -984,6 +1017,14 @@
     if (box.getAttribute("role") === "menu") {
       sec.style.margin = ".5rem";
       sec.style.fontSize = ".85rem";
+      sec.classList.add("setup-llm-compact");
+      // Hauteur du menu limitee a l'espace sous le bouton, en overflow hidden : sans defilement, les
+      // derniers profils (qwen4, inkling, duo) etaient coupes.
+      box.style.overflowY = "auto";
+      // Le menu est une colonne flex de hauteur fixe : son premier bloc (recherche et liste "Loaded
+      // models", flex 1 1 0%) etait ecrase a 0 px par la section, plus moyen de choisir le modele. Les
+      // blocs d'origine gardent leur taille, la section vient en dessous, atteinte en faisant defiler.
+      for (const child of box.children) child.style.flex = "0 0 auto";
       // Le menu se ferme ou deplace le focus sur les touches et clics qu'il recoit : la section les garde.
       for (const ev of ["pointerdown", "keydown"]) sec.addEventListener(ev, (e) => e.stopPropagation());
     }

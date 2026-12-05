@@ -98,12 +98,32 @@ cat > ~/.config/opencode/opencode.json <<EOF
             "high": { "reasoningEffort": "high", "thinking_budget_tokens": 8192 },
             "max": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 24576 }
           }
+        },
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B-A3B (1M)",
+          "limit": { "context": 1048576, "output": 32768 },
+          "options": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 24576 },
+          "variants": {
+            "medium": { "reasoningEffort": "low", "thinking_budget_tokens": 2048 },
+            "high": { "reasoningEffort": "high", "thinking_budget_tokens": 8192 },
+            "max": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 24576 }
+          }
+        },
+        "inkling-2-mini": {
+          "name": "Inkling 2 Mini (1M)",
+          "limit": { "context": 1048576, "output": 32768 },
+          "options": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 24576 },
+          "variants": {
+            "medium": { "reasoningEffort": "medium", "thinking_budget_tokens": 2048 },
+            "high": { "reasoningEffort": "high", "thinking_budget_tokens": 8192 },
+            "max": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 24576 }
+          }
         }
       }
     }
   },
-  "model": "mac-m5/qwen3.8-flash-next",
-  "small_model": "mac-m5/qwen3.8-flash-next",
+  "model": "mac-m5/qwen4-35b-a3b",
+  "small_model": "mac-m5/qwen4-35b-a3b",
   "share": "disabled"
 }
 EOF
@@ -121,6 +141,8 @@ $Variants = '"options": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 
             "high": { "reasoningEffort": "high", "thinking_budget_tokens": 8192 },
             "max": { "reasoningEffort": "xhigh", "thinking_budget_tokens": 24576 }
           }'
+# Qwen4 refuse reasoningEffort "medium" : le niveau medium lui envoie "low".
+$VariantsQ4 = $Variants.Replace('"medium": { "reasoningEffort": "medium"', '"medium": { "reasoningEffort": "low"')
 $Json = @"
 {
   "`$schema": "https://opencode.ai/config.json",
@@ -139,12 +161,22 @@ $Json = @"
           "name": "Qwen3.8 27B",
           "limit": { "context": 262144, "output": 32768 },
           $Variants
+        },
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B-A3B (1M)",
+          "limit": { "context": 1048576, "output": 32768 },
+          $VariantsQ4
+        },
+        "inkling-2-mini": {
+          "name": "Inkling 2 Mini (1M)",
+          "limit": { "context": 1048576, "output": 32768 },
+          $Variants
         }
       }
     }
   },
-  "model": "mac-m5/qwen3.8-flash-next",
-  "small_model": "mac-m5/qwen3.8-flash-next",
+  "model": "mac-m5/qwen4-35b-a3b",
+  "small_model": "mac-m5/qwen4-35b-a3b",
   "share": "disabled"
 }
 "@
@@ -176,7 +208,7 @@ Vérifiez qu'OpenCode voit les modèles :
 ```bash
 opencode models mac-m5
 ```
-Vous devez obtenir `mac-m5/qwen3.8-27b` et `mac-m5/qwen3.8-flash-next`.
+Vous devez obtenir `mac-m5/inkling-2-mini`, `mac-m5/qwen3.8-27b`, `mac-m5/qwen3.8-flash-next` et `mac-m5/qwen4-35b-a3b`.
 
 ## 4. Premier lancement
 
@@ -185,8 +217,8 @@ cd ~/mon-projet
 opencode
 ```
 
-- **Le modèle** : Flash-Next est choisi par défaut. Pour changer, tapez **`/models`**, puis choisissez **Qwen3.8 Flash Next** (principal) ou **Qwen3.8 27B** (secours).
-- **Un seul modèle est chargé à la fois sur le Mac.** Si vous choisissez celui qui n'est pas chargé, vous aurez une erreur. `curl` (voir `CLIENTS.md`) indique lequel est actif.
+- **Le modèle** : Qwen4 est choisi par défaut. Pour changer, tapez **`/models`**, puis choisissez **Qwen4 35B-A3B (1M)** ou **Inkling 2 Mini (1M)** : les deux sont chargés ensemble sur le Mac, le changement est immédiat. Qwen4 est le plus rapide (environ 117 tok/s en code) ; Inkling est plus lent (environ 18 tok/s).
+- **Qwen3.8 Flash Next** et **Qwen3.8 27B** ne répondent que si l'administrateur a chargé leur profil sur le Mac ; sinon, erreur `model not found`. `curl` (voir `CLIENTS.md`) indique les modèles disponibles.
 
 Premier prompt de test :
 ```
@@ -232,7 +264,7 @@ opencode run "Réponds juste : prêt"
 | OpenCode reste bloqué au démarrage, sans rien afficher | vérifiez que `OPENCODE_DISABLE_MODELS_FETCH=1` est bien défini (`echo $OPENCODE_DISABLE_MODELS_FETCH`) |
 | `Unauthorized` / `Invalid API Key` | `MAC_LLM_PASSWORD` est vide ou fausse dans ce terminal (`echo $MAC_LLM_PASSWORD`) |
 | `mac-m5` n'apparaît pas dans `/models` | erreur de syntaxe JSON dans `opencode.json` (virgule en trop…) ; lancez `opencode models mac-m5` pour voir l'erreur |
-| Erreur 500 `Unexpected reasoning effort` | `reasoningEffort` a une valeur refusée par le modèle (`max`, `minimal`…) ; utilisez `medium`, `high` ou `xhigh` (section 3.3) |
-| `model not found` | l'autre modèle est chargé sur le Mac ; choisissez-le avec `/models` |
+| Erreur 500 `Unexpected reasoning effort` | `reasoningEffort` a une valeur refusée par le modèle (`max`, `minimal`…) ; utilisez `medium`, `high` ou `xhigh` (section 3.3) ; Qwen4 refuse aussi `medium` (`low` à la place) |
+| `model not found` | ce modèle n'est pas chargé sur le Mac (par défaut : Qwen4 et Inkling seulement) ; choisissez-en un autre avec `/models` |
 | Timeout | mauvaise IP, Mac en veille ou pas sur le même réseau ; testez avec `curl` (`CLIENTS.md`, section 1) |
 | Journaux | `~/.local/share/opencode/log/`, ou `opencode run --print-logs "..."` |

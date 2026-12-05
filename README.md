@@ -212,7 +212,19 @@ Tokens proposés par le MTP et acceptés : 89 % sur le code, 57 % sur la prose a
 - MTP de Qwen4 : 69 % de tokens acceptés sur le code, 46 % sur la prose.
 - Inkling : environ 3 fois plus lent que prévu (estimation 50 à 70 tok/s), quel que soit le contexte. Tout est sur le GPU (49/49 couches) : c'est l'implémentation des couches bouclées dans llama.cpp, récente. À remesurer après une mise à jour de `llama.cpp-new/`.
 - Profil `duo` : les deux modèles prêts 12 s après le lancement ; 89 Go de mémoire GPU au total (limite 110 Go).
-- Non mesuré : lecture des prompts et génération à 60K, 157K et 1M.
+
+**Qwen4, prompts longs** (5 décembre 2026, profil `duo`, 1 utilisateur, réflexion désactivée, en-têtes du SDK macOS, préfixe unique pour éviter le cache) :
+
+| Prompt | Lecture du prompt | Génération | Durée totale |
+|---|---|---|---|
+| 53K tokens | 1 416 tok/s (37 s) | 88,4 | 40 s |
+| 131K tokens | 1 230 tok/s (106 s) | 78,3 | 109 s |
+| 547K tokens | 873 tok/s (627 s) | 49,9 | 633 s |
+| Flash-Next, 157K (mesure du 20 octobre, pour comparer) | 518 tok/s (303 s) | 31,1 | 319 s |
+
+- Qwen4 lit les longs prompts 2 à 3 fois plus vite que Flash-Next et génère 2,5 fois plus vite à contexte égal.
+- Les réponses restent cohérentes avec le contenu du prompt, jusqu'à 547K.
+- Non mesuré : 1M (estimation : environ 20 min de lecture à froid), Inkling en long contexte.
 
 **Mémoire** : Flash-Next occupe 97 Go sur le GPU (limite : 110 Go), dont 10,4 Go de cache KV et 5,5 Go de tampons de calcul. Pendant les tests de charge, il restait au moins 19 % de mémoire libre, sans swap. Le 27B Q8_0 occupe 46 Go.
 
@@ -230,7 +242,7 @@ Paramètres communs aux profils llama.cpp (`CTX_ARGS` dans `models.conf`) : `-np
 - **Profils 1M** (`qwen4`, `inkling` : `CTX_ARGS_1M` = 2 x 1 048 576 tokens ; `duo` : `models-1m.ini`, 1 x 1 048 576 tokens par modèle). Contexte natif des deux modèles, sans YaRN. Peu de couches ont un cache qui grandit avec le contexte :
   - Qwen4 : 10 couches sur 40 (les autres : Gated DeltaNet, état fixe), environ 11 Kio par token en q8_0, soit environ 11 Gio à 1M ;
   - Inkling : 4 couches globales sur 24 (les autres : fenêtre de 1 024 tokens), mais les couches bouclées gardent un cache par passage : 32 Kio par token en f16 mesurés à 8K, soit environ 17 Gio à 1M en q8_0.
-  - Lire un prompt de 1M d'un coup prendrait de 20 à 55 min (estimation) : 1M sert aux longues sessions, dont le début reste en cache.
+  - Lecture mesurée pour Qwen4 : 547K tokens en 10,5 min (873 tok/s, section 6) ; 1M d'un coup prendrait environ 20 min. 1M sert surtout aux longues sessions, dont le début reste en cache.
 - **Lecture des longs prompts** : 400 à 650 tok/s. La première requête d'une session d'agent (7 000 à 12 000 tokens d'instructions) prend 10 à 20 s, puis le serveur garde ce début en cache.
 
 ## 8. Modifications système et comment les annuler
@@ -343,6 +355,6 @@ Chaque modification faite après l'installation, avec l'endroit où elle est rej
 | 01/11/2026 | **Diffusion, modèles et page** : modèles de diffusion déplacés du cache Hugging Face vers `models/` ; liste **Modèle image** (FLUX.2 klein 4B et 9B, encodeurs sans refus, MOSS-Image) limitée aux modèles présents et complets, relue à chaque ouverture ; LoRA pour klein (`models/loras/`, filtrées par modèle, curseur de force, dépendance `peft`) ; suppression depuis la page (sélection par défaut de la dernière image, passage à la suivante, copies du cache effacées) ; cache de Gradio dans `setup-diffusion/cache/` | `setup-diffusion/app.py`, `setup-diffusion/start.sh`, `setup-diffusion/gen_image.py`, `setup-diffusion/gen_video.py`, `setup-diffusion/setup-diffusion.md`, `install.sh` (`--local-dir`, `peft`), `.gitignore`, `CLIENTS.md` | étape 6 quater |
 | 07/11/2026 | **Changement de modèle depuis l'interface web** : section **Modèles du serveur** dans la fenêtre **Models** (profils de `models.conf`, bouton **Charger**), aussi sur les pages d'attente des ports 7860 et 8080 ; `switch.sh` prend le verrou de `mode.sh` et attend que le modèle réponde. **Interface web en profil 27b-dspark** : `tools/dspark-front.py` sur le port 8080, mlx-dspark sur 127.0.0.1:8081, llama-server en mode routeur sans modèle sur 127.0.0.1:8082 pour l'interface et les outils ; le frontal ajoute les statistiques (t/s), traduit `thinking_budget_tokens` en `reasoning_effort` et garde le flux vivant pendant les appels d'outils ; mlx-dspark passe de 2048 à 65536 tokens par réponse par défaut (`--default-max-tokens`), la réflexion était coupée | `tools/mode-server.py` (`GET`/`POST /profiles`), `tools/dspark-front.py`, `start.sh`, `switch.sh`, `mode.sh`, `models.conf` (`DSPARK_PORT`, `UI_PORT`), `voice/Caddyfile` (`/setup-llm-profiles`), `webui-src/inject.js`, `CLIENTS.md` | étape 7, étape 11 |
 | 25/10/2026 | **Préparation à la publication** : aucun secret dans les fichiers suivis ni dans l'historique (mot de passe, jeton Hugging Face, clés) ; prénom, nom du Mac et exemple SSH anonymisés ; `SETUP_M5.md` (notes personnelles) retiré du dépôt ; licence MIT ; encadré « Utiliser ce dépôt sur votre machine » | `README.md`, `CLIENTS.md`, `clients/HERMES.md`, `LICENSE`, `.gitignore` | — (documentation) |
-| 05/12/2026 | **Qwen4-35B-A3B et Inkling 2 Mini en contexte 1M** : llama.cpp `b12999` compilé dans `llama.cpp-new/` (Homebrew inchangé pour les profils d'origine), binaire choisi par profil (`LLAMA_BIN`) ; profils `qwen4`, `inkling` (2 x 1M) et **`duo`** (les deux chargés ensemble par llama-server en mode routeur, `models-1m.ini`, choix par le nom du modèle, 1M chacun), `duo` par défaut ; interface web `webui-new/` (`tools/build-webui.py --new`, contrôle du binaire qui tourne) ; `inject.js` gère le champ de saisie CodeMirror de la nouvelle interface (micro, texte dicté inséré par l'EditorView) ; mesures section 6. Jeveration (images, NUS) écarté : CUDA seulement, 512 px | `models.conf`, `models-1m.ini`, `start.sh`, `tools/build-webui.py`, `tools/mode-server.py`, `install.sh` (étape 3 bis, `--no-1m`), `.gitignore`, `CLIENTS.md`, `clients/QWEN-CODE.md`, `webui-src/inject.js` | étape 1, étape 3, étape 11 |
+| 05/12/2026 | **Qwen4-35B-A3B et Inkling 2 Mini en contexte 1M** : llama.cpp `b12999` compilé dans `llama.cpp-new/` (Homebrew inchangé pour les profils d'origine), binaire choisi par profil (`LLAMA_BIN`) ; profils `qwen4`, `inkling` (2 x 1M) et **`duo`** (les deux chargés ensemble par llama-server en mode routeur, `models-1m.ini`, choix par le nom du modèle, 1M chacun), `duo` par défaut ; interface web `webui-new/` (`tools/build-webui.py --new`, contrôle du binaire qui tourne) ; `inject.js` gère le champ de saisie CodeMirror de la nouvelle interface (micro, texte dicté inséré par l'EditorView) ; mesures section 6 (Qwen4 : 117 tok/s en code, prompt de 547K lu en 10,5 min) ; guides OpenCode, Hermes, Qwen Code et `CLIENTS.md` avec Qwen4 par défaut et Inkling. Jeveration (images, NUS) écarté : CUDA seulement, 512 px | `models.conf`, `models-1m.ini`, `start.sh`, `tools/build-webui.py`, `tools/mode-server.py`, `install.sh` (étape 3 bis, `--no-1m`), `.gitignore`, `CLIENTS.md`, `clients/*.md`, `webui-src/inject.js` | étape 1, étape 3, étape 11 |
 
 **Après une modification d'un guide `.md`**, régénérez la doc de l'interface web : `uv run --no-project --with markdown python tools/build-webui.py`.

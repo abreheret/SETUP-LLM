@@ -73,11 +73,11 @@ Une première question, en bash :
 ```bash
 curl http://192.168.1.92:8080/v1/chat/completions \
   -H "Authorization: Bearer $MAC_LLM_PASSWORD" -H "Content-Type: application/json" \
-  -d '{"model":"qwen3.8-flash-next","messages":[{"role":"user","content":"Bonjour !"}]}'
+  -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Bonjour !"}]}'
 ```
 
 Ce que vous devez obtenir :
-- **Une réponse JSON avec `"id":"qwen3.8-flash-next"`** (ou `qwen3.8-27b`) : tout fonctionne.
+- **Une réponse JSON avec `"id":"qwen4-35b-a3b"` et `"id":"inkling-2-mini"`** (ou `qwen3.8-flash-next`, `qwen3.8-27b` selon le profil chargé) : tout fonctionne.
 - **`401`** : le mot de passe est faux, ou la variable n'est pas définie dans ce terminal.
 - **Rien, puis un délai dépassé (timeout)** : mauvaise IP, Mac en veille, ou vous n'êtes pas sur le même réseau.
 
@@ -98,7 +98,7 @@ Les guides OpenCode, Qwen Code et Hermes configurent Max par défaut, avec une c
 ```bash
 curl http://192.168.1.92:8080/v1/chat/completions \
   -H "Authorization: Bearer $MAC_LLM_PASSWORD" -H "Content-Type: application/json" \
-  -d '{"model":"qwen3.8-flash-next","messages":[{"role":"user","content":"Bonjour !"}],"reasoning_effort":"medium","thinking_budget_tokens":2048}'
+  -d '{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"Bonjour !"}],"reasoning_effort":"high","thinking_budget_tokens":8192}'
 ```
 
 **Dans l'interface web**, le bouton de réflexion (icône ampoule, à gauche du nom du modèle) propose Low (512), Medium (2 048), High (8 192) et Max. Max n'envoie aucun plafond : c'est celui du serveur qui s'applique, 24 576 tokens.
@@ -176,13 +176,15 @@ En résumé :
         "apiKey": "{env:MAC_LLM_PASSWORD}"
       },
       "models": {
+        "qwen4-35b-a3b": { "name": "Qwen4 35B-A3B (1M)", "limit": { "context": 1048576, "output": 32768 } },
+        "inkling-2-mini": { "name": "Inkling 2 Mini (1M)", "limit": { "context": 1048576, "output": 32768 } },
         "qwen3.8-flash-next": { "name": "Qwen3.8 Flash Next", "limit": { "context": 262144, "output": 32768 } },
         "qwen3.8-27b": { "name": "Qwen3.8 27B", "limit": { "context": 262144, "output": 32768 } }
       }
     }
   },
-  "model": "mac-m5/qwen3.8-flash-next",
-  "small_model": "mac-m5/qwen3.8-flash-next"
+  "model": "mac-m5/qwen4-35b-a3b",
+  "small_model": "mac-m5/qwen4-35b-a3b"
 }
 ```
 
@@ -222,6 +224,8 @@ $env:OPENAI_API_KEY = $env:MAC_LLM_PASSWORD
 Pour qu'Aider connaisse la taille de contexte, créez `~/.aider.model.metadata.json` :
 ```json
 {
+  "openai/qwen4-35b-a3b": { "max_input_tokens": 1048576, "max_output_tokens": 32768, "input_cost_per_token": 0, "output_cost_per_token": 0, "litellm_provider": "openai", "mode": "chat" },
+  "openai/inkling-2-mini": { "max_input_tokens": 1048576, "max_output_tokens": 32768, "input_cost_per_token": 0, "output_cost_per_token": 0, "litellm_provider": "openai", "mode": "chat" },
   "openai/qwen3.8-flash-next": { "max_input_tokens": 262144, "max_output_tokens": 32768, "input_cost_per_token": 0, "output_cost_per_token": 0, "litellm_provider": "openai", "mode": "chat" },
   "openai/qwen3.8-27b": { "max_input_tokens": 262144, "max_output_tokens": 32768, "input_cost_per_token": 0, "output_cost_per_token": 0, "litellm_provider": "openai", "mode": "chat" }
 }
@@ -229,7 +233,7 @@ Pour qu'Aider connaisse la taille de contexte, créez `~/.aider.model.metadata.j
 
 Lancement, depuis le dossier du projet (le préfixe `openai/` est obligatoire) :
 ```bash
-aider --model openai/qwen3.8-flash-next --analytics-disable
+aider --model openai/qwen4-35b-a3b --analytics-disable
 ```
 Aider affiche aussi la réflexion du modèle avant sa réponse : c'est normal.
 
@@ -247,9 +251,9 @@ npm install -g @openai/codex
 
 Fichier `~/.codex/config.toml` (sous Windows : `%USERPROFILE%\.codex\config.toml`) :
 ```toml
-model = "qwen3.8-flash-next"
+model = "qwen4-35b-a3b"
 model_provider = "mac-m5"
-model_context_window = 262144
+model_context_window = 1048576
 
 [model_providers.mac-m5]
 name = "Mac M5 Max"
@@ -258,7 +262,7 @@ env_key = "MAC_LLM_PASSWORD"
 wire_api = "responses"
 ```
 
-Lancez `codex`, ou `codex exec "votre demande"` pour une seule tâche.
+Lancez `codex`, ou `codex exec "votre demande"` pour une seule tâche. Pour Inkling : `codex -m inkling-2-mini`. Pour Flash-Next ou le 27B (profil chargé sur le Mac) : `-m qwen3.8-flash-next` et `model_context_window = 262144`.
 
 ### Claude Code
 
@@ -276,8 +280,8 @@ Ces extensions n'ont pas été testées. Leur configuration vient de leur docume
 3. Remplissez les champs :
    - **Base URL** : `http://192.168.1.92:8080/v1`
    - **API Key** : le mot de passe partagé
-   - **Model ID** : `qwen3.8-flash-next`
-4. Dans **Model Configuration**, mettez **Context Window** à `262144`. Cochez **Image Support** : le modèle principal lit les images (pas le modèle de secours `qwen3.8-27b`).
+   - **Model ID** : `qwen4-35b-a3b` (ou `inkling-2-mini`)
+4. Dans **Model Configuration**, mettez **Context Window** à `1048576` (`262144` pour `qwen3.8-flash-next` et `qwen3.8-27b`). Cochez **Image Support** : Qwen4, Inkling et Flash-Next lisent les images (pas le 27B).
 
 **Continue** (VS Code et JetBrains). Modifiez `~/.continue/config.yaml` (sous Windows : `%USERPROFILE%\.continue\config.yaml`) :
 ```yaml
@@ -285,18 +289,26 @@ name: Mac M5
 version: 1.0.0
 schema: v1
 models:
-  - name: Qwen3.8 Flash Next (Mac M5)
+  - name: Qwen4 35B-A3B (Mac M5)
     provider: openai
-    model: qwen3.8-flash-next
+    model: qwen4-35b-a3b
     apiBase: http://192.168.1.92:8080/v1
     apiKey: ${{ secrets.MAC_LLM_PASSWORD }}
     roles: [chat, edit, apply]
     defaultCompletionOptions:
-      contextLength: 262144
+      contextLength: 1048576
+  - name: Inkling 2 Mini (Mac M5)
+    provider: openai
+    model: inkling-2-mini
+    apiBase: http://192.168.1.92:8080/v1
+    apiKey: ${{ secrets.MAC_LLM_PASSWORD }}
+    roles: [chat, edit, apply]
+    defaultCompletionOptions:
+      contextLength: 1048576
 ```
 
 - **Le mot de passe.** Continue doit trouver un secret nommé `MAC_LLM_PASSWORD`. Je n'ai pas pu vérifier dans sa documentation comment il le lit en local : c'est probablement dans un fichier `~/.continue/.env` contenant `MAC_LLM_PASSWORD=...`. Si ça ne marche pas, mettez le mot de passe directement à la place de `${{ secrets.MAC_LLM_PASSWORD }}`. Ce fichier est personnel : ne le mettez jamais dans un dépôt git.
-- **L'autocomplétion.** Continue sait aussi faire de l'autocomplétion de code : ajoutez `autocomplete` dans `roles`. Ce n'est pas conseillé ici. Chaque frappe envoie une requête au Mac, qui sert déjà deux utilisateurs, et Qwen3.8 n'est pas un modèle spécialisé dans l'autocomplétion.
+- **L'autocomplétion.** Continue sait aussi faire de l'autocomplétion de code : ajoutez `autocomplete` dans `roles`. Ce n'est pas conseillé ici. Chaque frappe envoie une requête au Mac, qui sert déjà deux utilisateurs, et ces modèles ne sont pas spécialisés dans l'autocomplétion.
 
 **Kilo Code** (VS Code) :
 1. Ouvrez **Settings** (icône ⚙️), onglet **Providers**, puis **Custom provider** en bas de la page.
@@ -304,7 +316,7 @@ models:
    - **Provider API** : OpenAI Compatible
    - **Base URL** : `http://192.168.1.92:8080/v1`
    - **API key** : le mot de passe partagé
-3. Cliquez sur **Fetch models** et choisissez `qwen3.8-flash-next`.
+3. Cliquez sur **Fetch models** et choisissez `qwen4-35b-a3b` ou `inkling-2-mini`.
 
 ## 5. Dépannage
 
@@ -317,7 +329,7 @@ models:
 | Erreurs d'appel d'outils (tool calling), JSON brut affiché | client configuré en mode « Ollama » au lieu d'« OpenAI compatible » | choisissez le fournisseur **OpenAI compatible**, avec la base URL qui finit par `/v1` |
 | « context length exceeded » / contexte dépassé | la conversation dépasse 262 144 tokens | compactez (`/compact`, `/compress` selon le client) ou démarrez une nouvelle session |
 | `503` « Serveur en mode diffusion » | quelqu'un génère des images ou des vidéos : le LLM est déchargé | ouvrez `http://192.168.1.92:8080` dans un navigateur pour repasser en mode LLM, après vous être assuré que plus personne ne génère |
-| Mauvais nom de modèle | le modèle de secours est chargé à la place du principal | `GET /v1/models` (section 1) indique le modèle disponible en ce moment |
+| Mauvais nom de modèle | ce modèle n'est pas chargé (par défaut : `qwen4-35b-a3b` et `inkling-2-mini` seulement) | `GET /v1/models` (section 1) indique le modèle disponible en ce moment |
 
 ## 6. Bonnes pratiques
 
