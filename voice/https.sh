@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Lance Caddy : interface web en HTTPS sur le port 8443 (voir Caddyfile), pour le micro.
+# Lance Caddy : interface web en HTTPS sur le port 443 (et 8443), redirection depuis le port 80 (voir
+# Caddyfile), pour le micro.
 # Certificat auto-signe dans voice/tls/ (non versionne), regenere si l'IP du Mac n'y figure pas :
 # le navigateur affiche une alerte au premier acces (Avance, puis Continuer).
 # Usage : /Users/amaury/DEV/SETUP-LLM/voice/https.sh (LaunchAgent fr.local.llm-https)
@@ -9,7 +10,7 @@ source /Users/amaury/DEV/SETUP-LLM/models.conf
 TLS_DIR=$ROOT/voice/tls
 mkdir -p $TLS_DIR $LOG_DIR
 exec >>$LOG_DIR/llm-https.log 2>&1
-echo "===== $(date '+%F %T') demarrage HTTPS :8443 ====="
+echo "===== $(date '+%F %T') demarrage HTTPS :443 et :8443, redirection :80 ====="
 
 # Noms et adresses du certificat : IP actuelles, nom Bonjour, localhost.
 SAN="DNS:localhost,DNS:$(scutil --get LocalHostName).local,IP:127.0.0.1"

@@ -19,7 +19,7 @@ API, sur ces memes ports :
 - POST /profiles {"profile": "<nom>"} avec le mot de passe : lance switch.sh <nom> en arriere-plan
   (202 ; 409 si une bascule est en cours). En mode diffusion, switch.sh ramene le LLM avec ce profil.
 L'interface web du LLM appelle http://<hote>:7860/mode et /profiles (CORS autorise), ou
-/setup-llm-mode et /setup-llm-profiles sur le port HTTPS 8443 (Caddy) ; la page de diffusion appelle
+/setup-llm-mode et /setup-llm-profiles sur le port HTTPS 443 ou 8443 (Caddy) ; la page de diffusion appelle
 http://127.0.0.1:8080/mode. Les pages d'attente listent aussi les profils (page du port 7860 en mode
 LLM, du port 8080 en mode diffusion).
 Toutes les reponses portent l'en-tete X-Setup-Llm-Mode, qui permet a mode.sh et aux pages de savoir
@@ -295,7 +295,7 @@ def render(port):
     page = dict(PAGES[port])
     page["text"] = page["text"].format(dport=DIFFUSION_PORT)
     html = PAGE.format(**page).replace("</main>", PROFILES_HTML + "</main>", 1)
-    # ON_LLM_PORT : page du port 8080 (mode diffusion), aussi servie par Caddy sur 8443.
+    # ON_LLM_PORT : page du port 8080 (mode diffusion), aussi servie par Caddy sur 443 et 8443.
     js = f"const ON_LLM_PORT = {'true' if port == LLM_PORT else 'false'};" + PROFILES_JS
     html = html.replace("</script>", js + "</script>", 1)
     if port == LLM_PORT:

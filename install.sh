@@ -8,7 +8,7 @@
 #   25/10/2026 : creation de fichiers depuis l'interface web, outils executes dans le conteneur
 #                setup-llm-tools sous Colima (etape 6 bis, tools-runtime/setup.sh, --tools dans start.sh) ;
 #                recherche web (SearXNG et serveur MCP dans setup-llm-web, --mcp-servers-config) ;
-#                voix : dictee (whisper-server, modele large-v3-turbo) et acces HTTPS :8443 (Caddy),
+#                voix : dictee (whisper-server, modele large-v3-turbo) et acces HTTPS :443 (Caddy, :80 redirige),
 #                lecture a voix haute dans la page (etape 3, etape 6 ter, voice/)
 #   26/10/2026 : un dossier par conversation (/work/<id>, efface avec elle) dans le volume Docker
 #                setup-llm-fichiers, /work non listable ; suppression depuis le menu Fichiers
@@ -30,7 +30,7 @@
 #   --qwen4-bf16 : telecharger aussi Qwen4-35B-A3B BF16 (112,8 Go, profil qwen4-bf16)
 #   --no-models : ne rien telecharger (modeles deja presents ou copies a la main)
 #   --no-tools  : ne pas installer Colima ni le conteneur des outils (interface web sans outils)
-#   --no-voice  : ne pas installer la dictee (whisper-server) ni l'acces HTTPS :8443 (Caddy)
+#   --no-voice  : ne pas installer la dictee (whisper-server) ni l'acces HTTPS :443 (Caddy)
 #   --no-diffusion : ne pas installer la diffusion (images et video) ni la bascule LLM <-> diffusion
 #   --no-sudo   : sauter les etapes systeme qui demandent sudo (limite GPU, veille, pare-feu)
 #   --yes       : repondre oui a toutes les confirmations (sudo et gros telechargements compris)
@@ -383,9 +383,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------------------------
-step "Etape 6 ter : voix (dictee whisper-server, acces HTTPS :8443 avec Caddy)"
+step "Etape 6 ter : voix (dictee whisper-server, acces HTTPS :443 avec Caddy)"
 # ---------------------------------------------------------------------------------------------
-# Le micro du navigateur n'est autorise qu'en HTTPS : Caddy sert l'interface web sur le port 8443
+# Le micro du navigateur n'est autorise qu'en HTTPS : Caddy sert l'interface web sur le port 443 (8443 aussi,
+# le port 80 redirige vers HTTPS)
 # (certificat auto-signe, voice/https.sh) et /whisper/ vers whisper-server. Les LaunchAgents sont
 # installes a l'etape 7. La lecture a voix haute utilise les voix du navigateur : rien a installer.
 if (( ! WITH_VOICE )); then
@@ -517,13 +518,13 @@ if (( WITH_TOOLS )); then
     warn "recherche web inactive (voir docker logs setup-llm-searxng et $LOG_DIR/llm-server.log)"
 fi
 if (( WITH_VOICE )); then
-  for i in {1..30}; do curl -sk -m 2 https://127.0.0.1:8443/health | has ok && break; sleep 2; done
-  curl -sk -m 2 https://$IP:8443/health | has ok && ok "interface web en HTTPS (micro) : https://$IP:8443" ||
-    warn "HTTPS :8443 inactif (voir $LOG_DIR/llm-https.log)"
+  for i in {1..30}; do curl -sk -m 2 https://127.0.0.1/health | has ok && break; sleep 2; done
+  curl -sk -m 2 https://$IP/health | has ok && ok "interface web en HTTPS (micro) : https://$IP" ||
+    warn "HTTPS :443 inactif (voir $LOG_DIR/llm-https.log)"
   # Transcription d'une phrase generee par say : verifie Caddy, le mot de passe et whisper-server.
   say -v Thomas -o /tmp/setup-llm-voice.wav --data-format=LEI16@16000 "Bonjour, ceci est un essai."
-  CODE_KO=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/whisper/inference -F file=@/tmp/setup-llm-voice.wav)
-  OUT=$(curl -sk -H "Authorization: Bearer $(<$PASSWORD_FILE)" https://127.0.0.1:8443/whisper/inference \
+  CODE_KO=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/whisper/inference -F file=@/tmp/setup-llm-voice.wav)
+  OUT=$(curl -sk -H "Authorization: Bearer $(<$PASSWORD_FILE)" https://127.0.0.1/whisper/inference \
     -F file=@/tmp/setup-llm-voice.wav -F response_format=json)
   rm -f /tmp/setup-llm-voice.wav
   [[ $OUT == *ssai* ]] && ok "dictee : transcription correcte, $CODE_KO sans mot de passe" ||

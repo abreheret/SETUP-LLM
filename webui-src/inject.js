@@ -13,17 +13,20 @@
 // avec la conversation. /work n'est pas listable : le menu Fichiers ne montre que les dossiers des
 // conversations de ce navigateur, regroupes par conversation, et permet de les supprimer.
 // Voix : bouton micro a cote du bouton d'envoi (dictee transcrite par whisper-server via
-// https://<ip>:8443/whisper/, voir voice/) et bouton "Lire a voix haute" sous chaque reponse (voix du
+// https://<ip>/whisper/, voir voice/) et bouton "Lire a voix haute" sous chaque reponse (voix du
 // systeme, francais ou anglais selon le texte). Le micro n'est autorise par les navigateurs qu'en HTTPS.
 // Entree "Images et video" : bascule le Mac en mode diffusion (mode.sh, tools/mode-server.py), puis
 // redirige vers la page de generation (port 7860). En mode diffusion, l'interface mise en cache par le
 // service worker (localhost, HTTPS) s'afficherait sans serveur : un ecran explique la situation.
 // Fenetre "Models" : section "Modeles du serveur" avec les profils de models.conf et un bouton
-// "Charger" (switch.sh, via tools/mode-server.py).
+// "Charger" (switch.sh, via tools/mode-server.py). Aussi en page "Modeles du serveur" de l'outil (entree
+// de menu, lien direct /?docs=models) : en profil a un seul modele, llama.cpp-new n'a pas de menu de
+// selection du modele, donc pas d'endroit ou accrocher la section.
 (function () {
   const DATA = window.__SETUP_LLM_DOCS;
   const ROOT_ID = "setup-llm-docs";
   const FILES_PAGE = "files";
+  const PROFILES_PAGE = "models";
   const FILES_DIR = "/work";
   const ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" ' +
@@ -34,6 +37,10 @@
     'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">' +
     '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>' +
     '<path d="M12 10v6"/><path d="m9 13 3 3 3-3"/></svg>';
+  const MODELS_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">' +
+    '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>';
 
   // --- Fichiers generes ---------------------------------------------------------------------------
 
@@ -378,6 +385,15 @@
 
   function showPage(root, id, anchor) {
     const main = root.querySelector("main");
+    if (id === PROFILES_PAGE) {
+      for (const a of root.querySelectorAll("nav a[data-page]")) {
+        a.classList.toggle("active", a.dataset.page === PROFILES_PAGE);
+      }
+      main.scrollTop = 0;
+      main.innerHTML = "<h1>Modèles du serveur</h1>";
+      main.append(makeProfilesSection());
+      return;
+    }
     if (id === FILES_PAGE) {
       for (const a of root.querySelectorAll("nav a[data-page]")) {
         a.classList.toggle("active", a.dataset.page === FILES_PAGE);
@@ -408,7 +424,8 @@
       root.innerHTML =
         `<style>${DATA.css}</style>` +
         `<nav><a href="#" class="back">← Retour au chat</a><div class="label">Documentation</div>${nav}` +
-        `<div class="label">Outils</div><a href="#" data-page="${FILES_PAGE}">Fichiers</a></nav>` +
+        `<div class="label">Outils</div><a href="#" data-page="${FILES_PAGE}">Fichiers</a>` +
+        `<a href="#" data-page="${PROFILES_PAGE}">Modèles du serveur</a></nav>` +
         `<main></main>`;
       root.addEventListener("click", (e) => {
         const a = e.target.closest("a");
@@ -462,7 +479,6 @@
   const STOP_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" ' +
     'stroke="none" class="h-3 w-3"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
-  const HTTPS_PORT = "8443";
 
   function showNotice(anchor, html) {
     document.getElementById("setup-llm-notice")?.remove();
@@ -557,7 +573,7 @@
     if (!r.ok) {
       // Seul le port HTTPS (Caddy) sert /whisper/ : ailleurs (http://localhost:8080 sur le Mac...), 404.
       throw new Error(
-        `transcription indisponible (HTTP ${r.status}) : utilisez https://${location.hostname}:${HTTPS_PORT}/`
+        `transcription indisponible (HTTP ${r.status}) : utilisez https://${location.hostname}/`
       );
     }
     return ((await r.json()).text || "").trim();
@@ -566,7 +582,7 @@
   let recording = null;
   async function toggleMic(btn) {
     if (!window.isSecureContext || !navigator.mediaDevices) {
-      const url = `https://${location.hostname}:${HTTPS_PORT}/`;
+      const url = `https://${location.hostname}/`;
       showNotice(
         btn,
         "<b>Le micro demande une connexion HTTPS.</b><br>Ouvrez " +
@@ -751,7 +767,7 @@
 
   // --- Bascule vers la diffusion -----------------------------------------------------------------
   // En mode LLM, tools/mode-server.py occupe le port de la diffusion : POST /mode y lance mode.sh.
-  // Page en HTTPS (port 8443, Caddy) : meme adresse, chemin /setup-llm-mode, sinon contenu mixte bloque.
+  // Page en HTTPS (port 443 ou 8443, Caddy) : meme adresse, chemin /setup-llm-mode, sinon contenu mixte bloque.
 
   const DIFFUSION_PORT = "7860";
   const IMAGE_ICON =
@@ -1031,6 +1047,24 @@
     box.appendChild(sec);
   }
 
+  // Profil a un seul modele (llama.cpp-new hors mode routeur) : le nom du modele dans le formulaire est
+  // un simple bouton a infobulle, sans menu. Un clic dessus ouvre la page "Modeles du serveur". En mode
+  // routeur, le bouton ouvre le menu de l'interface (aria-haspopup / aria-expanded) : on n'y touche pas.
+  function addModelChipLink() {
+    for (const b of document.querySelectorAll('form button[data-slot="tooltip-trigger"]')) {
+      if (b.dataset.setupLlmModels || b.hasAttribute("aria-haspopup") || b.hasAttribute("aria-expanded")) continue;
+      if (!b.querySelector("span.truncate.font-medium")) continue;
+      b.dataset.setupLlmModels = "1";
+      b.style.cursor = "pointer";
+      b.tabIndex = 0;
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openDocs(PROFILES_PAGE);
+      });
+    }
+  }
+
   // Page restauree par le bouton Retour (cache du navigateur) : etat perime, on la recharge.
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) location.reload();
@@ -1068,6 +1102,7 @@
   const ENTRIES = [
     { id: "setup-llm-docs-link", label: "Documentation", icon: ICON, open: () => openDocs() },
     { id: "setup-llm-files-link", label: "Fichiers", icon: FILES_ICON, open: () => openDocs(FILES_PAGE) },
+    { id: "setup-llm-models-link", label: "Modèles du serveur", icon: MODELS_ICON, open: () => openDocs(PROFILES_PAGE) },
     { id: "setup-llm-diffusion-link", label: "Images et vidéo", icon: IMAGE_ICON, open: (link) => openDiffusion(link) },
   ];
 
@@ -1143,6 +1178,7 @@
     addMicButton();
     addSpeakButtons();
     addProfilesSection();
+    addModelChipLink();
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   addLink();
   addDownloadButtons();

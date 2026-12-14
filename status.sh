@@ -47,7 +47,7 @@ echo "== Acces reseau =="
 NAME=$(scutil --get LocalHostName)
 for IF in en0 en1; do
   IP=$(ipconfig getifaddr $IF 2>/dev/null) || continue
-  echo "  $IF : http://$IP:$PORT/v1   (interface web : http://$IP:$PORT, avec micro : https://$IP:8443)"
+  echo "  $IF : http://$IP:$PORT/v1   (interface web : http://$IP:$PORT, avec micro : https://$IP)"
   echo "        images et video : http://$IP:$DIFFUSION_PORT"
 done
 echo "  Bonjour : http://$NAME.local:$PORT/v1   (WSL2 : utiliser l'IP)"

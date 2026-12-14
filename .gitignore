@@ -10,7 +10,7 @@ webui/
 webui.tmp/
 # Notes personnelles de configuration du Mac (hors sujet pour ce depot).
 SETUP_M5.md
-# Certificat auto-signe du port HTTPS 8443 (genere par voice/https.sh).
+# Certificat auto-signe des ports HTTPS 443 et 8443 (genere par voice/https.sh).
 voice/tls/
 .DS_Store
 # Mode actif (mode.sh) ; environnement et sorties de la diffusion.

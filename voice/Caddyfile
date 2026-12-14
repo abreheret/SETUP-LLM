@@ -1,11 +1,18 @@
-# Acces HTTPS a l'interface web (port 8443), necessaire au micro : les navigateurs ne l'autorisent
-# qu'en HTTPS ou sur localhost. L'API reste aussi en HTTP sur le port 8080 pour les clients.
+# Acces HTTPS a l'interface web, necessaire au micro : les navigateurs ne l'autorisent qu'en HTTPS ou
+# sur localhost. Port 443 (adresse sans port : https://<IP du Mac>), port 8443 garde pour les anciens
+# liens ; le port 80 redirige vers https://. L'API reste aussi en HTTP sur le port 8080 pour les clients.
+# macOS (depuis 10.14) laisse un programme sans droits root ecouter sur 80 et 443.
 # - /whisper/* : transcription (whisper-server sur 127.0.0.1:8178), avec le mot de passe partage ;
 # - /setup-llm-mode : bascule vers la diffusion depuis l'interface web du LLM (tools/mode-server.py,
 #   qui occupe le port 7860 en mode LLM ; il verifie lui-meme le mot de passe) ;
 # - /setup-llm-profiles : liste et changement du modele LLM (meme service, GET/POST /profiles) ;
 # - le reste : llama-server (127.0.0.1:8080), qui verifie lui-meme le mot de passe. En mode diffusion,
 #   c'est tools/mode-server.py qui repond sur ce port (page d'attente, /mode).
+#   Avec les outils de l'interface, llama-server (llama.cpp-new) n'accepte par 127.0.0.1 que des requetes
+#   dont Host est local (protection contre le DNS rebinding) et dont Origin, s'il y en a un, est la meme
+#   adresse. Caddy lui presente donc la page comme locale : Host 127.0.0.1:8080, et Origin reecrit
+#   seulement s'il designe cette page (meme schema, nom et port). Une page d'un autre site garde son
+#   Origin et reste refusee par llama-server.
 # Lance par voice/https.sh, qui fournit LLM_PASSWORD et LLM_TLS_DIR (certificat auto-signe).
 {
 	admin off
@@ -14,7 +21,12 @@
 	default_sni llm-server
 }
 
-:8443 {
+# Port 80 : redirection vers HTTPS (port 443), meme nom et meme chemin.
+:80 {
+	redir https://{host}{uri} permanent
+}
+
+:443, :8443 {
 	tls {$LLM_TLS_DIR}/cert.pem {$LLM_TLS_DIR}/key.pem
 
 	@whisper_auth {
@@ -39,9 +51,18 @@
 		rewrite * /profiles
 		reverse_proxy 127.0.0.1:7860
 	}
+	@same_origin expression {http.request.header.Origin} == "https://" + {http.request.hostport}
+	handle @same_origin {
+		reverse_proxy 127.0.0.1:8080 {
+			header_up Host 127.0.0.1:8080
+			header_up Origin http://127.0.0.1:8080
+			flush_interval -1
+		}
+	}
 	handle {
 		# flush_interval -1 : reponses en streaming (SSE) transmises au fil de l'eau.
 		reverse_proxy 127.0.0.1:8080 {
+			header_up Host 127.0.0.1:8080
 			flush_interval -1
 		}
 	}
