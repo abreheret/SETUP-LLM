@@ -31,20 +31,34 @@ Installation faite les 19 et 20 octobre 2026, en suivant `SETUP_LLM_SERVER.md`. 
 |---|---|---|---|
 | `duo` (par défaut) | `qwen4-35b-a3b` et `inkling-2-mini` | les deux modèles ci-dessous, chargés ensemble (llama.cpp-new en mode routeur, `models-1m.ini`) | le client choisit par le nom du modèle (`/model` de Qwen Code) sans rechargement ; 1 utilisateur par modèle, 1M de contexte chacun |
 | `qwen4` | `qwen4-35b-a3b` | Qwen4-35B-A3B **UD-Q4_K_XL** (Unsloth, 2 fichiers : 24,7 Go + 11,5 Go d'embedding n-gram gardé sur le SSD) + vision (`mmproj-F16.gguf`, 0,9 Go) ; tête MTP intégrée au GGUF | MoE 35B, environ 3B actifs, 1M de contexte natif ; 2 utilisateurs à 1M |
+| `qwen4-q8` (test) | `qwen4-35b-a3b-q8` | Qwen4-35B-A3B **Q8_0** (Unsloth, 2 fichiers, 60 Go : poids 38,2 Go en mémoire GPU + 21,8 Go d'embedding n-gram Q8_0 gardé sur le SSD) + vision (`mmproj-F16.gguf`) ; tête MTP intégrée ; téléchargement optionnel (`install.sh --qwen4-q8`) | comparer la qualité avec UD-Q4_K_XL ; seul, 1 utilisateur à 1M (environ 51 Gio de mémoire GPU) |
+| `qwen4-bf16` (test) | `qwen4-35b-a3b-bf16` | Qwen4-35B-A3B **BF16** sans quantification (Unsloth, 3 fichiers, 112,8 Go : poids 71,9 Go en mémoire GPU + 41 Go d'embedding n-gram BF16 gardé sur le SSD) + vision (`mmproj-F16.gguf`) ; tête MTP intégrée ; téléchargement optionnel (`install.sh --qwen4-bf16`) | comparer la qualité avec UD-Q4_K_XL ; seul, 1 utilisateur à 1M (environ 85 Gio de mémoire GPU) |
 | `inkling` | `inkling-2-mini` | Inkling 2 Mini **IQ4_NL** (ggml-org, 17,6 Go) + vision (`mmproj-…-BF16.gguf`, 0,6 Go) | Thinking Machines, MoE 26,4B à couches bouclées (environ 5,4B calculés par token), 1M de contexte natif ; 2 utilisateurs à 1M |
 | `flash` | `qwen3.8-flash-next` | Qwen3.8-Flash-Next **UD-Q4_K_XL** (103,7 Gio, 4 fichiers) + tête MTP Q8_0 autonome + vision (`mmproj-F16.gguf`, 0,9 Go) | modèle principal : MoE 125B, environ 6B actifs, plus 51B d'embedding n-gram |
 | `27b` | `qwen3.8-27b` | Qwen3.8-27B **Q8_0** GGUF (29 Go) | secours, sous llama.cpp, 2 utilisateurs en parallèle |
 | `27b-dspark` | `qwen3.8-27b` | Qwen3.8-27B MLX 8 bits + drafter DFlash 2 | secours rapide pour 1 utilisateur (requêtes traitées l'une après l'autre) |
 
+**Téléchargement des modèles LLM** (Hugging Face). `install.sh` les télécharge et vérifie leur sha256 ; à la main, la commande `hf download` de chaque ligne, lancée depuis la racine du dépôt :
+
+| Profil | Lien | Commande |
+|---|---|---|
+| `qwen4`, `duo` | [unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_XL](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-Q4_K_XL), [mmproj-F16.gguf](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/blob/main/mmproj-F16.gguf) | `hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-Q4_K_XL/*" mmproj-F16.gguf --local-dir models/qwen4-35b-a3b` |
+| `qwen4-q8` | [unsloth/Qwen4-35B-A3B-GGUF/Q8_0](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/Q8_0) | `hf download unsloth/Qwen4-35B-A3B-GGUF --include "Q8_0/*" --local-dir models/qwen4-35b-a3b` |
+| `qwen4-bf16` | [unsloth/Qwen4-35B-A3B-GGUF/BF16](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/BF16) | `hf download unsloth/Qwen4-35B-A3B-GGUF --include "BF16/*" --local-dir models/qwen4-35b-a3b` |
+| `inkling`, `duo` | [ggml-org/Inkling-2-Mini-GGUF](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) | `hf download ggml-org/Inkling-2-Mini-GGUF Inkling-2-Mini-IQ4_NL.gguf mmproj-Inkling-2-Mini-BF16.gguf --local-dir models/inkling-2-mini` |
+| `flash` | [unsloth/Qwen3.8-Flash-Next-GGUF](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF) (dossiers `UD-Q4_K_XL/`, `MTP/`, `mmproj/`) | `hf download unsloth/Qwen3.8-Flash-Next-GGUF --include "UD-Q4_K_XL/*" MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf "mmproj/mmproj-F16.gguf" --local-dir models/qwen3.8-flash-next` |
+| `27b` | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF) | `hf download unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-Q8_0.gguf --local-dir models/qwen3.8-27b` |
+| `27b-dspark` | [mlx-community/Qwen3.8-27B-8bit](https://huggingface.co/mlx-community/Qwen3.8-27B-8bit), [incoai/Qwen3.8-27B-DFlash2](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) | `hf download mlx-community/Qwen3.8-27B-8bit --local-dir models/qwen3.8-27b-mlx-8bit` et `hf download incoai/Qwen3.8-27B-DFlash2 --local-dir models/qwen3.8-27b-dflash2` |
+| dictée (whisper) | [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large-v3-turbo.bin) | `hf download ggerganov/whisper.cpp ggml-large-v3-turbo.bin --local-dir models/whisper` |
+
 Le même dossier contient aussi les modèles du mode diffusion :
 
 | Dossier | Modèle | Taille | Source |
 |---|---|---|---|
-| `flux.2-klein-4b/` | FLUX.2 klein 4B, images | 16 Go | `install.sh` |
-| `wan2.2-ti2v-5b/` | Wan 2.2 TI2V 5B, vidéo | 34,2 Go | `install.sh` |
-| `klein-encoder/` | encodeur de texte de klein 4B sans refus (`ponpoke/flux2-klein-4b-uncensored-text-encoder`) | 8 Go utiles | optionnel, à la main |
-| `flux.2-klein-9b/`, `klein-encoder-9b/` | FLUX.2 klein 9B et son encodeur sans refus (`black-forest-labs/FLUX.2-klein-9B`, `ponpoke/flux2-klein-9b-uncensored-text-encoder`, dépôts gated) | 34,7 + 16,4 Go | optionnel, à la main |
-| `MOSS-Image/` | MOSS-Image avec LoRA fusionnée (`axiomofmind/Moss-image-v2-uncensored-lora`, dossier `merged-model/`) | 27,2 Go | optionnel, à la main |
+| `flux.2-klein-4b/` | FLUX.2 klein 4B, images ([black-forest-labs/FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B)) | 16 Go | `install.sh` |
+| `wan2.2-ti2v-5b/` | Wan 2.2 TI2V 5B, vidéo ([Wan-AI/Wan2.2-TI2V-5B-Diffusers](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers)) | 34,2 Go | `install.sh` |
+| `klein-encoder/` | encodeur de texte de klein 4B sans refus ([ponpoke/flux2-klein-4b-uncensored-text-encoder](https://huggingface.co/ponpoke/flux2-klein-4b-uncensored-text-encoder)) | 8 Go utiles | optionnel, à la main |
+| `flux.2-klein-9b/`, `klein-encoder-9b/` | FLUX.2 klein 9B et son encodeur sans refus ([black-forest-labs/FLUX.2-klein-9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-9B), [ponpoke/flux2-klein-9b-uncensored-text-encoder](https://huggingface.co/ponpoke/flux2-klein-9b-uncensored-text-encoder), dépôts gated) | 34,7 + 16,4 Go | optionnel, à la main |
 | `loras/` | LoRA pour klein (`.safetensors`) | 0,2 à 0,3 Go chacune | optionnel, à la main |
 
 Commandes de téléchargement des modèles optionnels : `setup-diffusion/setup-diffusion.md`. La page ne propose que les modèles présents et complets.
@@ -64,11 +78,11 @@ Le service démarre tout seul à l'ouverture de session.
 | Action | Commande |
 |---|---|
 | État, modèle chargé, IP, mémoire | `./status.sh` |
-| Changer de modèle | `./switch.sh duo`, `./switch.sh qwen4`, `./switch.sh inkling`, `./switch.sh flash`, `./switch.sh 27b` ou `./switch.sh 27b-dspark` (attend le chargement, 30 s à 2 min), ou section **Modèles du serveur** de la fenêtre **Models** de l'interface web, ou page `:7860` en mode LLM |
+| Changer de modèle | `./switch.sh duo`, `./switch.sh qwen4`, `./switch.sh qwen4-q8`, `./switch.sh qwen4-bf16`, `./switch.sh inkling`, `./switch.sh flash`, `./switch.sh 27b` ou `./switch.sh 27b-dspark` (attend le chargement, 30 s à 2 min), ou section **Modèles du serveur** de la fenêtre **Models** de l'interface web, ou page `:7860` en mode LLM |
 | Redémarrer | `launchctl kickstart -k gui/$(id -u)/fr.local.llm-server` |
 | Arrêter (jusqu'au prochain démarrage) | `launchctl bootout gui/$(id -u)/fr.local.llm-server` |
 | Relancer après un arrêt | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/fr.local.llm-server.plist` |
-| Lancer à la main, sans le service | `./start.sh [duo|qwen4|inkling|flash|27b|27b-dspark]` (service arrêté avant) |
+| Lancer à la main, sans le service | `./start.sh [duo|qwen4|qwen4-q8|qwen4-bf16|inkling|flash|27b|27b-dspark]` (service arrêté avant) |
 | Changer le mot de passe | `./set-password.sh <nouveau>` (12 caractères minimum, sans espace ; redémarre le service) |
 | Journaux | `logs/llm-server.log` (serveur), `logs/launchd.*.log` (lancement) |
 | Passer en mode diffusion, revenir au LLM | `./mode.sh diffusion`, `./mode.sh llm` ; `./mode.sh` affiche le mode (voir plus bas) |
@@ -88,7 +102,7 @@ Tous les paramètres sont dans **`models.conf`** :
   - Le mode est gardé au redémarrage du Mac (fichier `mode`, non versionné).
 - **Page de diffusion** : `http://<IP_DU_MAC>:7860`. Mot de passe : celui du LLM ; nom d'utilisateur au choix.
   - Image : texte vers image, ou modification d'une à quatre images jointes (FLUX.2 klein seulement).
-    - Liste **Modèle image** : FLUX.2 klein 4B ou 9B, chacun avec son encodeur officiel ou sans refus, et MOSS-Image (texte vers image seulement, 30 étapes). Elle ne montre que les modèles présents et complets dans `models/`, relus à chaque ouverture de la page : un modèle ajouté apparaît sans redémarrage. Liste des modèles connus : `IMAGE_VARIANTS` dans `app.py`.
+    - Liste **Modèle image** : FLUX.2 klein 4B ou 9B, chacun avec son encodeur officiel ou sans refus. Elle ne montre que les modèles présents et complets dans `models/`, relus à chaque ouverture de la page : un modèle ajouté apparaît sans redémarrage. Liste des modèles connus : `IMAGE_VARIANTS` dans `app.py`.
     - Liste **LoRA** et curseur **Force** : fichiers `.safetensors` de `models/loras/`, seulement ceux qui vont avec le klein choisi (nombre de blocs lu dans l'en-tête du fichier).
   - Vidéo : texte vers vidéo, ou animation de la première image jointe. Le choix disparaît si Wan 2.2 est absent.
   - Sorties dans `setup-diffusion/outputs/` (non versionné), avec un `.json` par fichier (prompt, seed, modèle, LoRA, durée).
@@ -111,7 +125,6 @@ Tous les paramètres sont dans **`models.conf`** :
 | Diffusion vers LLM (Flash-Next prêt) | 8 à 22 s |
 | Image 1024×1024, FLUX.2 klein 4B, 4 étapes | 4 à 10 s, 6 s la première fois avec le chargement |
 | Image 1024×1024, FLUX.2 klein 9B, 4 étapes, avec ou sans LoRA | 12 à 20 s |
-| Image 1024×1024, MOSS-Image, 30 étapes | 110 s |
 | Vidéo 1280×704, 17 images (0,7 s), 30 étapes, texte ou image de départ | 153 à 167 s |
 | Mémoire de la page avec les trois pipelines chargés | 42 Go (mémoire verrouillée : 4 Go en mode diffusion, 107 Go en mode LLM) |
 
@@ -330,7 +343,6 @@ Ne sont pas versionnés (voir `.gitignore`) : `models/`, `logs/`, `password`, `v
 - **Python 3.15 Homebrew (OpenSSL 4.0)** : des délais dépassés pendant l'établissement des connexions chiffrées ont été constatés avec `pip` et `hf`. C'est pourquoi mlx-dspark tourne sur un Python 3.12 géré par `uv`.
 - **Vidéo Wan 2.2 détruite par un long prompt négatif** (saturée et bruitée dès la première image). C'est le cas sur MPS avec la liste habituelle, en anglais comme dans la version chinoise officielle, en bf16 comme en float32. La page utilise donc un prompt négatif court (`low quality, blurry, watermark, text, deformed`).
 - **`from_pipe` de diffusers convertit tout en float32 quand on ne lui donne pas de `dtype`.** Partager Wan entre texte et image vers vidéo avec `from_pipe` doublait la mémoire et rendait la vidéo 2,3 fois plus lente. `app.py` construit donc le second pipeline à partir des composants du premier.
-- **MOSS-Image calcule l'embedding du temps en float64, que MPS refuse** (`Cannot convert a MPS Tensor to float64 dtype`). `app.py` charge `pipeline_moss_image.py` en remplaçant au passage ces trois lignes par le même calcul sur le CPU (`MOSS_MPS_PATCH`) ; le fichier du modèle n'est pas modifié.
 - **Le téléchargement de FLUX.2 klein 9B du 01/11 n'a pas ramené `vae/`.** C'est le VAE commun à la famille FLUX.2 (même `config.json`, même taille) : il a été copié depuis `models/flux.2-klein-4b/vae`. Sans lui, la page cache le modèle.
 - **Gradio copie chaque fichier affiché dans son cache**, ce qui n'est pas désactivable ; par défaut dans `/var/folders`, où les copies restaient après suppression. `start.sh` le place dans `setup-diffusion/cache/` (`GRADIO_TEMP_DIR`), que la page vide.
 - **Mot de passe en clair dans la liste des processus pour le profil `27b-dspark`** : mlx-dspark n'accepte la clé qu'en argument, elle est donc visible avec `ps` pour les autres comptes de ce Mac.
@@ -356,5 +368,9 @@ Chaque modification faite après l'installation, avec l'endroit où elle est rej
 | 07/11/2026 | **Changement de modèle depuis l'interface web** : section **Modèles du serveur** dans la fenêtre **Models** (profils de `models.conf`, bouton **Charger**), aussi sur les pages d'attente des ports 7860 et 8080 ; `switch.sh` prend le verrou de `mode.sh` et attend que le modèle réponde. **Interface web en profil 27b-dspark** : `tools/dspark-front.py` sur le port 8080, mlx-dspark sur 127.0.0.1:8081, llama-server en mode routeur sans modèle sur 127.0.0.1:8082 pour l'interface et les outils ; le frontal ajoute les statistiques (t/s), traduit `thinking_budget_tokens` en `reasoning_effort` et garde le flux vivant pendant les appels d'outils ; mlx-dspark passe de 2048 à 65536 tokens par réponse par défaut (`--default-max-tokens`), la réflexion était coupée | `tools/mode-server.py` (`GET`/`POST /profiles`), `tools/dspark-front.py`, `start.sh`, `switch.sh`, `mode.sh`, `models.conf` (`DSPARK_PORT`, `UI_PORT`), `voice/Caddyfile` (`/setup-llm-profiles`), `webui-src/inject.js`, `CLIENTS.md` | étape 7, étape 11 |
 | 25/10/2026 | **Préparation à la publication** : aucun secret dans les fichiers suivis ni dans l'historique (mot de passe, jeton Hugging Face, clés) ; prénom, nom du Mac et exemple SSH anonymisés ; `SETUP_M5.md` (notes personnelles) retiré du dépôt ; licence MIT ; encadré « Utiliser ce dépôt sur votre machine » | `README.md`, `CLIENTS.md`, `clients/HERMES.md`, `LICENSE`, `.gitignore` | — (documentation) |
 | 05/12/2026 | **Qwen4-35B-A3B et Inkling 2 Mini en contexte 1M** : llama.cpp `b12999` compilé dans `llama.cpp-new/` (Homebrew inchangé pour les profils d'origine), binaire choisi par profil (`LLAMA_BIN`) ; profils `qwen4`, `inkling` (2 x 1M) et **`duo`** (les deux chargés ensemble par llama-server en mode routeur, `models-1m.ini`, choix par le nom du modèle, 1M chacun), `duo` par défaut ; interface web `webui-new/` (`tools/build-webui.py --new`, contrôle du binaire qui tourne) ; `inject.js` gère le champ de saisie CodeMirror de la nouvelle interface (micro, texte dicté inséré par l'EditorView) ; mesures section 6 (Qwen4 : 117 tok/s en code, prompt de 547K lu en 10,5 min) ; guides OpenCode, Hermes, Qwen Code et `CLIENTS.md` avec Qwen4 par défaut et Inkling. Jeveration (images, NUS) écarté : CUDA seulement, 512 px | `models.conf`, `models-1m.ini`, `start.sh`, `tools/build-webui.py`, `tools/mode-server.py`, `install.sh` (étape 3 bis, `--no-1m`), `.gitignore`, `CLIENTS.md`, `clients/*.md`, `webui-src/inject.js` | étape 1, étape 3, étape 11 |
+| 13/12/2026 | **Qwen4-35B-A3B Q8_0 et BF16, profils de test `qwen4-q8` et `qwen4-bf16`** : Q8_0 (38,2 Go en mémoire GPU) et BF16 sans quantification (71,9 Go), embedding n-gram de même précision (21,8 et 41 Go) gardé sur le SSD avec `-ot`, MTP intégrée, vision, 1 slot de 1M ; modèles exposés `qwen4-35b-a3b-q8` et `qwen4-35b-a3b-bf16` (noms distincts de la version UD-Q4_K_XL) ; téléchargements optionnels `install.sh --qwen4-q8` et `--qwen4-bf16` | `models.conf`, `start.sh`, `install.sh` (étape 3 bis, `--qwen4-q8`, `--qwen4-bf16`), `CLIENTS.md` | étape 3 |
+| 14/12/2026 | **MOSS-Image retiré de la documentation** : son dépôt Hugging Face (`axiomofmind/Moss-image-v2-uncensored-lora`) répond 401 sans compte, il n'est plus téléchargeable. Le code de `setup-diffusion/app.py` est inchangé : une copie déjà présente dans `models/MOSS-Image/` reste proposée par la page | `README.md`, `CLIENTS.md`, `setup-diffusion/setup-diffusion.md` | étape 6 quater |
+| 13/12/2026 | **Liens de téléchargement des modèles** dans le README (Hugging Face, avec la commande `hf download` de chaque profil) | `README.md` | section 1 |
+| 13/12/2026 | **Qwen Code : liste des modèles mise à jour automatiquement** : `tools/qwen-code-models.py` lit `GET :7860/profiles` et écrit dans `~/.qwen/settings.json` un modèle par nom exposé des profils disponibles (fichiers présents), garde les réglages existants et les autres fournisseurs ; à lancer avant `qwen` par une fonction zsh ; niveau de réflexion choisi par **`/effort`** (`capabilities.reasoning` par modèle, `reasoning_effort` retiré d'`extra_body`), plafond `thinking_budget_tokens` 65536 et `max_tokens` 98304 | `tools/qwen-code-models.py`, `clients/QWEN-CODE.md` (3.2 bis) | étape 11 |
 
 **Après une modification d'un guide `.md`**, régénérez la doc de l'interface web : `uv run --no-project --with markdown python tools/build-webui.py`.

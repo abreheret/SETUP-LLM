@@ -20,10 +20,14 @@
 #   05/12/2026 : Qwen4-35B-A3B et Inkling 2 Mini en contexte 1M (profils qwen4, inkling, duo), avec un
 #                llama.cpp recent compile dans llama.cpp-new/ et son interface webui-new/ : etape 3 bis,
 #                etape 11 ; le llama.cpp Homebrew reste celui des profils d'origine
+#   13/12/2026 : Qwen4-35B-A3B Q8_0 et BF16 sans quantification (profils qwen4-q8, qwen4-bf16, pour test),
+#                telechargements optionnels --qwen4-q8 (60 Go) et --qwen4-bf16 (112,8 Go) : etape 3 bis
 #
-# Usage : ./install.sh [--no-dspark] [--no-1m] [--no-models] [--no-tools] [--no-voice] [--no-diffusion] [--no-sudo] [--yes]
+# Usage : ./install.sh [--no-dspark] [--no-1m] [--qwen4-q8] [--qwen4-bf16] [--no-models] [--no-tools] [--no-voice] [--no-diffusion] [--no-sudo] [--yes]
 #   --no-dspark : ne pas installer mlx-dspark ni le modele MLX (profil 27b-dspark)
 #   --no-1m     : ne pas compiler llama.cpp-new ni telecharger Qwen4 et Inkling (profils qwen4, inkling, duo)
+#   --qwen4-q8  : telecharger aussi Qwen4-35B-A3B Q8_0 (60 Go, profil qwen4-q8)
+#   --qwen4-bf16 : telecharger aussi Qwen4-35B-A3B BF16 (112,8 Go, profil qwen4-bf16)
 #   --no-models : ne rien telecharger (modeles deja presents ou copies a la main)
 #   --no-tools  : ne pas installer Colima ni le conteneur des outils (interface web sans outils)
 #   --no-voice  : ne pas installer la dictee (whisper-server) ni l'acces HTTPS :8443 (Caddy)
@@ -70,6 +74,19 @@ QWEN4_FILES=(
   UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
   mmproj-F16.gguf
 )
+# Profil qwen4-q8 (optionnel, --qwen4-q8) : poids Q8_0 38,2 Go + embedding n-gram Q8_0 21,8 Go (2e fichier,
+# garde sur le SSD).
+QWEN4_Q8_FILES=(
+  Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf
+  Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf
+)
+# Profil qwen4-bf16 (optionnel, --qwen4-bf16) : poids BF16 71,9 Go + embedding n-gram BF16 41 Go (3e fichier,
+# garde sur le SSD). Vision : mmproj-F16.gguf de QWEN4_FILES.
+QWEN4_BF16_FILES=(
+  BF16/Qwen4-35B-A3B-BF16-00001-of-00003.gguf
+  BF16/Qwen4-35B-A3B-BF16-00002-of-00003.gguf
+  BF16/Qwen4-35B-A3B-BF16-00003-of-00003.gguf
+)
 INKLING_REPO=ggml-org/Inkling-2-Mini-GGUF
 INKLING_FILES=(Inkling-2-Mini-IQ4_NL.gguf mmproj-Inkling-2-Mini-BF16.gguf)
 WHISPER_REPO=ggerganov/whisper.cpp
@@ -80,18 +97,20 @@ DIFF_VIDEO_REPO=Wan-AI/Wan2.2-TI2V-5B-Diffusers
 DIFF_PACKAGES=(torch torchvision diffusers transformers accelerate sentencepiece protobuf ftfy
   huggingface_hub imageio imageio-ffmpeg gradio peft)
 
-WITH_DSPARK=1 WITH_1M=1 WITH_MODELS=1 WITH_TOOLS=1 WITH_VOICE=1 WITH_DIFFUSION=1 WITH_SUDO=1 ASSUME_YES=0
+WITH_DSPARK=1 WITH_1M=1 WITH_QWEN4_Q8=0 WITH_QWEN4_BF16=0 WITH_MODELS=1 WITH_TOOLS=1 WITH_VOICE=1 WITH_DIFFUSION=1 WITH_SUDO=1 ASSUME_YES=0
 for arg in "$@"; do
   case $arg in
     --no-dspark) WITH_DSPARK=0 ;;
     --no-1m) WITH_1M=0 ;;
+    --qwen4-q8) WITH_QWEN4_Q8=1 ;;
+    --qwen4-bf16) WITH_QWEN4_BF16=1 ;;
     --no-models) WITH_MODELS=0 ;;
     --no-tools) WITH_TOOLS=0 ;;
     --no-voice) WITH_VOICE=0 ;;
     --no-diffusion) WITH_DIFFUSION=0 ;;
     --no-sudo) WITH_SUDO=0 ;;
     --yes) ASSUME_YES=1 ;;
-    -h|--help) sed -n '2,32p' $0; exit 0 ;;
+    -h|--help) sed -n '2,36p' $0; exit 0 ;;
     *) echo "Option inconnue : $arg" >&2; exit 1 ;;
   esac
 done
@@ -289,6 +308,22 @@ else
       hf_fetch $INKLING_REPO $MODELS/inkling-2-mini $INKLING_FILES
     else
       warn "modeles 1M non telecharges : profils qwen4, inkling et duo indisponibles"
+    fi
+    if (( WITH_QWEN4_Q8 )); then
+      echo "  Qwen4-35B-A3B Q8_0 : $(total_size_gb $QWEN4_REPO $QWEN4_Q8_FILES) Go"
+      if confirm "Telecharger (ou verifier) Qwen4 Q8_0 ?"; then
+        hf_fetch $QWEN4_REPO $MODELS/qwen4-35b-a3b $QWEN4_Q8_FILES
+      else
+        warn "Qwen4 Q8_0 non telecharge : profil qwen4-q8 indisponible"
+      fi
+    fi
+    if (( WITH_QWEN4_BF16 )); then
+      echo "  Qwen4-35B-A3B BF16 : $(total_size_gb $QWEN4_REPO $QWEN4_BF16_FILES) Go"
+      if confirm "Telecharger (ou verifier) Qwen4 BF16 ?"; then
+        hf_fetch $QWEN4_REPO $MODELS/qwen4-35b-a3b $QWEN4_BF16_FILES
+      else
+        warn "Qwen4 BF16 non telecharge : profil qwen4-bf16 indisponible"
+      fi
     fi
   fi
 fi

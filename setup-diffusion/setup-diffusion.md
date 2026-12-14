@@ -100,13 +100,13 @@ Bascule depuis un navigateur :
 
 Utilisation :
 - choisir Image ou Vidéo, écrire le prompt, glisser les images éventuelles dans le champ, valider avec Entrée ;
-- en mode Image, la liste « Modèle image » choisit le modèle : FLUX.2 klein (encodeur officiel ou variante), ou MOSS-Image (voir plus bas). Le curseur « Étapes image » prend la valeur du modèle choisi ;
+- en mode Image, la liste « Modèle image » choisit le modèle  : FLUX.2 klein (encodeur officiel ou variante). Le curseur « Étapes image » prend la valeur du modèle choisi ;
 - la barre de progression indique le chargement du modèle, puis les étapes ;
 - les réglages (format, étapes, nombre d'images, seed) sont dans le panneau Réglages ;
 - pour reproduire un résultat, reprendre la seed indiquée sous l'image ;
 - pour effacer un résultat : la dernière image générée est sélectionnée d'office (cadre orange) ; cliquer une autre vignette pour en choisir une autre (elle s'affiche en grand, avec son nom), puis « Supprimer la sélection ». La sélection passe ensuite à l'image suivante du flux : des clics successifs effacent les images l'une après l'autre. Le `.json` associé part avec, ainsi que les copies du fichier dans `cache/`. La page n'efface que des fichiers de `outputs/`, et seulement ceux de la session : les sessions passées se nettoient dans le dossier.
 
-Modèles : `install.sh` n'installe que FLUX.2 klein 4B et Wan 2.2 ; les autres (encodeurs uncensored, klein 9B, MOSS-Image, LoRA) sont optionnels, à déposer dans `models/` à la main. Liste des modèles connus : dictionnaire `IMAGE_VARIANTS` de `app.py`. À chaque ouverture de la page, `app.py` regarde ce qui est présent et complet (`model_index.json` et chaque composant : transformer, VAE, scheduler, tokenizer, encodeur) :
+Modèles : `install.sh` n'installe que FLUX.2 klein 4B et Wan 2.2 ; les autres (encodeurs uncensored, klein 9B, LoRA) sont optionnels, à déposer dans `models/` à la main. Liste des modèles connus : dictionnaire `IMAGE_VARIANTS` de `app.py`. À chaque ouverture de la page, `app.py` regarde ce qui est présent et complet (`model_index.json` et chaque composant : transformer, VAE, scheduler, tokenizer, encodeur) :
 - un modèle absent ou incomplet n'apparaît pas dans la liste ; ajouté ou complété, il apparaît en rechargeant la page, sans redémarrage ;
 - sans Wan 2.2, le choix « Vidéo » disparaît ; sans aucun modèle d'image, le choix « Image » disparaît ;
 - un modèle retiré pendant que la page est ouverte : la génération s'arrête avec un message.
@@ -117,23 +117,14 @@ Téléchargement des modèles optionnels (sources retrouvées par le numéro de 
 cd /Users/amaury/DEV/SETUP-LLM
 # encodeur de klein 4B sans refus (dépôt gated : accepter la licence sur sa page, puis hf auth login) ; 8 Go sans les GGUF
 caffeinate -i hf download ponpoke/flux2-klein-4b-uncensored-text-encoder --local-dir models/klein-encoder --exclude '*.gguf'
-# MOSS-Image avec LoRA fusionnée : seulement le dossier merged-model/ du dépôt, 27,2 Go
-caffeinate -i hf download axiomofmind/Moss-image-v2-uncensored-lora --include 'merged-model/*' --local-dir models/.moss-tmp
-mv models/.moss-tmp/merged-model models/MOSS-Image && rm -rf models/.moss-tmp
 ```
 
 klein 9B et LoRA : voir plus bas.
 
-MOSS-Image (`models/MOSS-Image`, 25 Go : DiT 9,5 Go, encodeur Qwen3.5 9B 16 Go, VAE de FLUX.2) :
-- pipeline personnalisé, `pipeline_moss_image.py` dans le dossier du modèle. Il a été lu avant intégration : code de modèle seul, sans accès réseau ni fichier. `app.py` l'exécute sans `trust_remote_code` ;
-- MPS ne gère pas le float64 de l'embedding du temps. `app.py` remplace au chargement ces trois lignes (`MOSS_MPS_PATCH`) par le même calcul sur le CPU. Le fichier du modèle n'est pas modifié. S'il change, la page le signale ;
-- texte vers image seulement : une image jointe est refusée avec un message ;
-- réglages de validation du modèle : 30 étapes, guidance 3. Mesure : 110 s par image 1024×1024.
-
 LoRA pour FLUX.2 klein (liste « LoRA » et curseur « Force » de la page) :
 - déposer le fichier `.safetensors` dans `models/loras/`, puis recharger la page : la liste est relue à chaque ouverture, sans redémarrage ;
 - la liste ne montre que les LoRA du modèle choisi : `app.py` lit dans l'en-tête du fichier le nombre de blocs touchés (klein 4B : 5 doubles et 20 simples ; klein 9B : 8 et 24). Les LoRA publiées pour klein visent presque toutes le 9B ;
-- elle s'applique au transformer, commun aux variantes d'un même klein, donc aussi avec l'encodeur uncensored. MOSS-Image l'ignore ;
+- elle s'applique au transformer, commun aux variantes d'un même klein, donc aussi avec l'encodeur uncensored ;
 - force 1 par défaut, de 0 à 1,5 ; « Aucune » la désactive sans la décharger ;
 - mot déclencheur éventuel : voir la page de la LoRA, et l'écrire dans le prompt ;
 - le `.json` de l'image note la LoRA et sa force ; dépendance `peft` (installée par `install.sh`).

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Lance le serveur LLM sur 0.0.0.0:8080 avec le profil demande (ou le profil par defaut de models.conf).
-# Usage : /Users/amaury/DEV/SETUP-LLM/start.sh [flash|27b|27b-dspark|qwen4|inkling]
+# Usage : /Users/amaury/DEV/SETUP-LLM/start.sh [flash|27b|27b-dspark|qwen4|qwen4-q8|qwen4-bf16|inkling|duo]
 set -euo pipefail
 
 source /Users/amaury/DEV/SETUP-LLM/models.conf

@@ -11,7 +11,7 @@ Valables pour tous les clients :
 |---|---|
 | Base URL (API compatible OpenAI) | `http://192.168.1.92:8080/v1` |
 | Clé API (« API key ») | le mot de passe partagé, que l'on vous a transmis |
-| Nom du modèle | `qwen4-35b-a3b` et `inkling-2-mini` (chargés ensemble, réglage par défaut) ; ou `qwen3.8-flash-next`, `qwen3.8-27b` selon le profil chargé |
+| Nom du modèle | `qwen4-35b-a3b` et `inkling-2-mini` (chargés ensemble, réglage par défaut) ; ou `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen4-35b-a3b-q8`, `qwen4-35b-a3b-bf16` (Qwen4 en Q8_0 ou BF16, profils de test, seuls) selon le profil chargé |
 
 - **Par défaut, deux modèles sont chargés ensemble** : `qwen4-35b-a3b` (Qwen4, rapide : environ 117 tok/s en code, 88 en prose) et `inkling-2-mini` (Inkling 2 Mini, environ 18 tok/s). Le nom du modèle dans la requête choisit, sans attente : `/model` dans Qwen Code suffit. Contexte : jusqu'à **1 048 576 tokens**, pour une personne à la fois par modèle.
 - **Les autres modèles** (`qwen3.8-flash-next`, `qwen3.8-27b`, 262 144 tokens de contexte) ne sont disponibles qu'après un changement de profil sur le Mac (voir « Changer de modèle » plus bas) ; un seul est alors chargé. `GET /v1/models` indique ce qui est disponible en ce moment.
@@ -147,7 +147,7 @@ Ouvrez **`http://192.168.1.92:8080`** dans un navigateur. C'est l'interface de c
   - Le Mac ne garde qu'un modèle en mémoire. Pour générer, il faut **passer en mode diffusion**, ce qui **coupe le chat et les clients de code pour tout le monde** jusqu'au retour en mode LLM.
   - Pour basculer : entrée **Images et vidéo** du menu de l'interface web (cliquez deux fois pour confirmer), ou bouton de la page `:7860`. Comptez quelques secondes ; chaque modèle se charge ensuite à sa première génération.
   - Écrivez le prompt, choisissez **Image** ou **Vidéo**, et glissez des images si besoin : modification d'une image, ou animation de la première image jointe. Une image prend environ 5 s ; une vidéo de 17 images (0,7 s) prend environ 2 min 30.
-  - **Modèle image** : FLUX.2 klein (4B, rapide ; 9B, plus fin, environ 15 s) pour créer ou modifier une image ; MOSS-Image pour créer seulement (environ 2 min). Les versions « encodeur uncensored » ne refusent aucun prompt. La liste ne montre que les modèles installés sur le Mac.
+  - **Modèle image** : FLUX.2 klein (4B, rapide ; 9B, plus fin, environ 15 s) pour créer ou modifier une image. Les versions « encodeur uncensored » ne refusent aucun prompt. La liste ne montre que les modèles installés sur le Mac.
   - **LoRA** (avec klein) : un style ou un contenu appris en plus, à doser avec **Force** (1 par défaut, baissez si l'image se déforme).
   - Pour effacer un résultat : la dernière image générée est sélectionnée d'office (cadre orange) ; cliquez une autre vignette de l'historique pour en choisir une autre, puis **Supprimer la sélection**. La sélection passe à l'image suivante : cliquez plusieurs fois pour en effacer plusieurs. L'effacement est définitif.
   - **Repassez en mode LLM quand vous avez fini** : bouton **Repasser en mode LLM** de la page de diffusion (panneau à droite), ou bouton de la page `http://192.168.1.92:8080`. Le chat revient en 10 à 20 s.

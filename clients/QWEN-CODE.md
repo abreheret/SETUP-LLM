@@ -190,6 +190,31 @@ $Settings = [ordered]@{
 - **`extra_body`** : le niveau de réflexion, envoyé avec chaque requête (voir 3.3).
 - **`privacy` et `telemetry`** : coupent l'envoi de statistiques d'usage à l'équipe Qwen.
 
+### 3.2 bis Liste des modèles mise à jour automatiquement (macOS, Linux)
+
+Qwen Code ne lit pas la liste des modèles du serveur : il ne propose que ceux écrits dans `settings.json`. Le script `tools/qwen-code-models.py` du dépôt la met à jour à partir de la page `http://<IP du Mac>:7860/profiles`, qui liste tous les modèles installés sur le Mac, chargés ou non :
+
+- il ajoute les modèles dont les fichiers sont présents et retire ceux qui ont disparu ;
+- il ne touche qu'aux modèles de ce serveur, et garde les réglages des modèles déjà présents (niveau de réflexion compris) ;
+- il ne lit pas le mot de passe : les nouveaux modèles reprennent l'`envKey` des autres ;
+- si le Mac ne répond pas, il ne change rien.
+
+Le script n'utilise que Python 3, sans paquet à installer. Copiez-le depuis le Mac, puis lancez-le une fois :
+
+```bash
+python3 qwen-code-models.py --host 192.168.1.92   # sur le Mac lui-meme : sans --host
+```
+
+Pour qu'il tourne avant chaque `qwen`, ajoutez cette fonction à `~/.zshrc` (ou `~/.bashrc`), puis ouvrez un nouveau terminal :
+
+```bash
+qwen() { python3 ~/qwen-code-models.py --host 192.168.1.92 --quiet; command qwen "$@"; }
+```
+
+Le script déclare aussi les niveaux de réflexion de chaque modèle : **`/effort`** dans Qwen Code les propose (`low`, `high`, `xhigh` pour Qwen4 ; `medium`, `high`, `xhigh` pour les autres ; `xhigh` par défaut) et le choix est gardé d'une session à l'autre. Le plafond de réflexion est fixé à 65 536 tokens (`thinking_budget_tokens`), avec `max_tokens` à 98 304 pour laisser la place à la réponse.
+
+Un modèle dont le profil n'est pas chargé apparaît dans `/model` mais répond `model not found` : chargez son profil depuis l'interface web (fenêtre **Models**, bouton **Charger**).
+
 ### 3.3 Niveau de réflexion : Medium, High ou Max
 
 Qwen3.8 réfléchit avant de répondre. Comme dans l'interface web du serveur, vous choisissez combien de temps :
